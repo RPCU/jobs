@@ -34,6 +34,8 @@ type Server struct {
 	auth   *auth.Auth // nil in demo mode
 	assets map[string]asset
 	notice *template.Template
+	// previewPage is the card.
+	previewPage *template.Template
 }
 
 type asset struct {
@@ -61,6 +63,9 @@ func New(cfg config.Config, log *slog.Logger, store *bot.Store, board *source.Bo
 	if err != nil {
 		return nil, err
 	}
+	if s.previewPage, err = template.ParseFS(web.FS, "card.html"); err != nil {
+		return nil, err
+	}
 	s.notice, err = template.ParseFS(web.FS, "notice.html")
 	return s, err
 }
@@ -82,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/bots/{id}", s.private(s.save))
 	mux.HandleFunc("DELETE /api/bots/{id}", s.private(s.delete))
 	mux.HandleFunc("GET /api/bots/{id}/jobs", s.private(s.jobs))
+	mux.HandleFunc("GET /api/jobs/{id}", s.private(s.job))
 	mux.HandleFunc("POST /api/bots/{id}/post", s.private(s.post))
 
 	// Refuses writes coming from another site, on top of the SameSite cookie.
@@ -127,6 +133,8 @@ func (s *Server) private(next http.HandlerFunc) http.HandlerFunc {
 		switch {
 		case ok:
 			next(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
+		case r.URL.Path == "/" && fromChat(r):
+			s.card(w, r)
 		case r.URL.Path == "/":
 			http.Redirect(w, r, "/auth/login", http.StatusFound)
 		default:
@@ -270,7 +278,17 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// short leaves out the long text: people read it at the source.
+// job is one with its whole text.
+func (s *Server) job(w http.ResponseWriter, r *http.Request) {
+	j, ok := s.board.Job(r.PathValue("id"))
+	if !ok {
+		fail(w, http.StatusNotFound, "That job is no longer offered.")
+		return
+	}
+	reply(w, http.StatusOK, j)
+}
+
+// short leaves out the long text: the page asks for it when a job is opened.
 func short(hits []bot.Hit, limit int) []bot.Hit {
 	out := hits[:min(len(hits), limit)]
 	for i := range out {

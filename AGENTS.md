@@ -26,6 +26,8 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
   every due source was read (`Settled`).
 - Texts from the sites are plain text (`job.Text`), shown with `textContent`, and
   links must be on the site's own domain (`link`). Discord posts tag nobody.
+- `card.go` answers chat apps that preview a link, without sign-in: only the same
+  few words for everyone.
 - One replica: the data is a file, and two bots would post twice. During an
   update the new process waits for the old one (`bot.Lock`).
 - OpenChoreo alerts on any `ERROR` log line: use Warn unless the app stops.

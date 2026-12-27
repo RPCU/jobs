@@ -140,9 +140,22 @@ function show(id) {
   $('found').scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-const card = (j) => el('a', { class: 'job', href: j.links[0].url, target: '_blank', rel: 'noopener' },
-  el('span', { class: 'txt' }, el('b', {}, j.title), el('span', { class: 'sub' }, [j.company, j.where, !j.remote && 'not remote', upper(j.level), j.type && j.type !== 'full-time' && upper(j.type)].filter(Boolean).join(' · ')),
-    j.skills.length > 0 && el('span', { class: 'tags' }, j.skills.slice(0, 8).map((s) => el('span', {}, s)))),
+const about = (j) => [j.company, j.where, !j.remote && 'not remote', upper(j.level), j.type && j.type !== 'full-time' && upper(j.type)].filter(Boolean).join(' · ')
+const tagList = (j, n) => j.skills.length > 0 && el('span', { class: 'tags' }, j.skills.slice(0, n).map((s) => el('span', {}, s)))
+// read shows the whole offer here; the application itself is on its site.
+async function read(j) {
+  const text = el('div', { class: 'offer', 'aria-live': 'polite' }, el('p', { class: 'sub' }, 'Loading…'))
+  drawer(j.title, el('div', { class: 'form' },
+    el('div', {}, el('p', {}, about(j)), el('p', { class: 'sub' }, [pay(j.salary), ago(j.posted)].filter(Boolean).join(' · ')), tagList(j, 30)),
+    text,
+    el('div', { class: 'form-act' }, j.links.map((l, i) => el('a', { class: `btn ${i ? '' : 'primary'}`, href: l.url, target: '_blank', rel: 'noopener' }, `Open on ${l.source}`)))))
+  try {
+    const { text: all } = await api(`/api/jobs/${j.id}`)
+    text.replaceChildren(...(all ? all.split('\n').map((l) => el('p', { class: l.startsWith('•') ? 'point' : l.length < 60 && !/[.,;]$/.test(l) ? 'head' : null }, l)) : [el('p', { class: 'sub' }, `${j.links[0].source} only shares the title and the link. The description is on its page.`)]))
+  } catch (e) { text.replaceChildren(el('p', {}, e.message)) }
+}
+const card = (j) => el('a', { class: 'job', href: j.links[0].url, target: '_blank', rel: 'noopener', onclick: (e) => { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); read(j) } } },
+  el('span', { class: 'txt' }, el('b', {}, j.title), el('span', { class: 'sub' }, about(j)), tagList(j, 8)),
   el('span', { class: 'side' }, pay(j.salary) && el('b', { class: 'num' }, pay(j.salary)), el('span', { class: 'sub' }, `${ago(j.posted)} · ${j.links.map((l) => l.source).join(', ')}`)))
 
 async function results() {

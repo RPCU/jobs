@@ -228,3 +228,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .preview { display: grid; gap: 2px; padding: 14px 18px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--primary) 38%, transparent); background: color-mix(in srgb, var(--primary) 11%, transparent); }
 .preview small { color: var(--dim); }
 @media (max-width: 560px) { .job { flex-direction: column; } .job .txt { flex: none; } .job .side { justify-items: start; text-align: left; } }
+
+.offer { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.offer .head { margin-top: 10px; font-weight: 650; }
+.offer .point { padding-left: 1em; text-indent: -.9em; }
+.form-act a.btn { white-space: normal; }

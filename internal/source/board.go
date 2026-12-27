@@ -22,7 +22,7 @@ import (
 
 const (
 	keep     = 45 * 24 * time.Hour // after it was posted
-	maxJobs  = 6000
+	maxJobs  = 4000
 	maxBytes = 16 << 20
 	retry    = 30 * time.Minute
 )
@@ -127,6 +127,14 @@ func (b *Board) Jobs() []job.Job {
 	defer b.mu.Unlock()
 	b.prune()
 	return b.sorted()
+}
+
+// Job is one of them.
+func (b *Board) Job(id string) (job.Job, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	j, ok := b.jobs[id]
+	return j, ok
 }
 
 // Sources tells how each one is doing.

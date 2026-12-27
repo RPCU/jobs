@@ -65,6 +65,7 @@ func TestSignInRequired(t *testing.T) {
 		{"POST", "/api/bots"},
 		{"PUT", "/api/bots/x"},
 		{"DELETE", "/api/bots/x"},
+		{"GET", "/api/jobs/x"},
 		{"GET", "/api/bots/x/jobs"},
 		{"POST", "/api/bots/x/post"},
 	} {
@@ -74,6 +75,13 @@ func TestSignInRequired(t *testing.T) {
 	}
 	if code, _ := call(t, srv, "GET", "/", ""); code != 302 {
 		t.Errorf("page: %d", code)
+	}
+	code, body := call(t, srv, "GET", "/", "", "User-Agent", "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)")
+	if code != 200 || !strings.Contains(body, `property="og:title" content="RPCU Jobs"`) {
+		t.Errorf("card in a chat: %d %s", code, body)
+	}
+	if code, _ = call(t, srv, "GET", "/api/state", "", "User-Agent", "Discordbot/2.0"); code != 401 {
+		t.Errorf("a chat app reads the bots: %d", code)
 	}
 	if _, err := New(config.Config{}, slog.New(slog.DiscardHandler), nil, nil, nil, nil); err == nil {
 		t.Error("starts without sign-in")
@@ -103,6 +111,13 @@ func TestBots(t *testing.T) {
 	// Not the one for America, the one in an office, or the developer.
 	if !strings.Contains(out, `"total":4`) || strings.Contains(out, "Prometheus.") {
 		t.Error(out)
+	}
+	id := s.board.Jobs()[0].ID
+	if code, out = call(t, srv, "GET", "/api/jobs/"+id, ""); code != 200 || !strings.Contains(out, "Prometheus.") {
+		t.Errorf("the whole text: %d %s", code, out)
+	}
+	if code, _ = call(t, srv, "GET", "/api/jobs/x", ""); code != 404 {
+		t.Errorf("no such job: %d", code)
 	}
 	if code, out = call(t, srv, "POST", "/api/preview", `{"titles":["developer"]}`); code != 200 || !strings.Contains(out, "Backend Developer") {
 		t.Errorf("%d %s", code, out)

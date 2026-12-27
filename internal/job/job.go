@@ -47,7 +47,7 @@ var (
 	Types  = []string{"full-time", "contract", "part-time", "internship"}
 )
 
-const maxText = 5000
+const maxText = 8000
 
 // Finish fills in what a source doesn't say itself.
 func (j *Job) Finish() {
@@ -224,6 +224,43 @@ func Text(s string) string {
 	s = html.UnescapeString(tags.ReplaceAllString(s, ""))
 	s = spaces.ReplaceAllString(s, " ")
 	return strings.TrimSpace(newline.ReplaceAllString(s, "\n"))
+}
+
+// Where offers say what the work is. They often start with the company instead.
+var work = regexp.MustCompile(`(?i)responsib|what you('|’)?(ll| will)|you will do|the role|your role|the job|the position|job (description|summary)|` +
+	`your (mission|tasks|impact)|day.to.day|aufgaben|missions?\b|le poste|dein(e)? rolle`)
+
+// Summary is the start of what the work is, in a few hundred characters.
+func Summary(text string, limit int) string {
+	lines := strings.Split(text, "\n")
+	from := 0
+	for i, l := range lines[:len(lines)-1] {
+		if len([]rune(l)) < 70 && !strings.HasPrefix(l, "•") && work.MatchString(l) {
+			from = i + 1
+			break
+		}
+	}
+	out, size := []string{}, 0
+	for _, l := range lines[from:] {
+		l = strings.TrimSpace(l)
+		// A title says nothing without what is under it.
+		if l == "" || l == "•" || (!strings.HasPrefix(l, "•") && len([]rune(l)) < 45) {
+			continue
+		}
+		n := len([]rune(l))
+		if size+n > limit {
+			if room := limit - size; room >= 40 {
+				short := string([]rune(l)[:room-1])
+				if i := strings.LastIndex(short, " "); i > 0 {
+					short = short[:i]
+				}
+				out = append(out, strings.TrimRight(short, " ,.;:")+"…")
+			}
+			break
+		}
+		out, size = append(out, l), size+n+1
+	}
+	return strings.Join(out, "\n")
 }
 
 // Line is a short text on one line.

@@ -57,7 +57,7 @@ type payload struct {
 
 const (
 	blue    = 0x42B0E5
-	perPost = 10 // Discord's limit
+	perPost = 5 // so that all of it stays under Discord's 6000 characters
 )
 
 var escaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "'", "|", `\|`, "<", `\<`, "[", `\[`, "]", `\]`, "#", `\#`, "@", "@\u200b")
@@ -112,13 +112,15 @@ func (h Hit) embed() embed {
 	if len(h.Skills) > 0 {
 		lines = append(lines, "`"+strings.Join(h.Skills[:min(len(h.Skills), 8)], "` `")+"`")
 	}
+	if s := job.Summary(h.Text, 600); s != "" {
+		lines = append(lines, "\n"+escaper.Replace(s))
+	}
 	var names []string
 	for _, l := range h.Links {
 		names = append(names, l.Source)
 	}
 	return embed{
-		// Ten of them have to stay under Discord's 6000 characters.
-		Title: cut(escaper.Replace(h.Title), 150), URL: h.Links[0].URL, Description: cut(strings.Join(lines, "\n"), 340), Color: blue,
+		Title: cut(escaper.Replace(h.Title), 150), URL: h.Links[0].URL, Description: cut(strings.Join(lines, "\n"), 900), Color: blue,
 		Footer: &footer{"via " + strings.Join(names, ", ")}, Time: h.Posted.Format(time.RFC3339),
 	}
 }

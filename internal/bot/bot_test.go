@@ -98,7 +98,7 @@ func TestEachJobOnce(t *testing.T) {
 		t.Fatal("too soon")
 	}
 	p.Round(ctx, now.Add(2*time.Hour))
-	if len(c.posts) != 3 || len(c.posts[1].Embeds) != 10 || len(c.posts[2].Embeds) != 2 || c.posts[2].Content != "" {
+	if len(c.posts) != 4 || len(c.posts[1].Embeds) != 5 || len(c.posts[3].Embeds) != 2 || c.posts[3].Content != "" {
 		t.Fatalf("%d", len(c.posts))
 	}
 	if x := p.Store.Read().Bots[0]; x.Posted != 17 || len(x.Told) != 21 {
@@ -153,6 +153,26 @@ func TestDiscordFails(t *testing.T) {
 	p.Round(context.Background(), now.Add(2*time.Hour))
 	if x = p.Store.Read().Bots[0]; x.On || x.Problem == "" {
 		t.Errorf("goes on without a channel: %+v", x)
+	}
+}
+
+func TestDiscordSizes(t *testing.T) {
+	long := strings.Repeat("**long** _words_ @here ", 500)
+	var hits []Hit
+	for range perPost {
+		j := job.Job{Title: long, Company: long, Where: long[:200], Text: long, Links: []job.Link{{Source: "We Work Remotely", URL: "https://x.test"}}}
+		j.Finish()
+		hits = append(hits, Hit{j, []string{long[:60], long[:60]}})
+	}
+	size := 0
+	for _, e := range (Bot{Name: "x"}).message("", hits).Embeds {
+		if len([]rune(e.Title)) > 256 {
+			t.Error("title")
+		}
+		size += len([]rune(e.Title + e.Description + e.Footer.Text))
+	}
+	if size > 6000 {
+		t.Errorf("%d characters, Discord refuses more than 6000", size)
 	}
 }
 

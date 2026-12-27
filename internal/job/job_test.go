@@ -89,6 +89,20 @@ func TestText(t *testing.T) {
 	}
 }
 
+func TestSummary(t *testing.T) {
+	about := "About us\nAcme makes anvils for everyone, and has done so for more than one hundred years.\n"
+	got := Summary(about+"What you'll do\n• Run Kubernetes\n• Be on call\nRequirements\n", 200)
+	if got != "• Run Kubernetes\n• Be on call" {
+		t.Errorf("%q", got)
+	}
+	if got = Summary(about, 60); !strings.HasPrefix(got, "Acme makes") || !strings.HasSuffix(got, "…") || len([]rune(got)) > 60 {
+		t.Errorf("%q", got)
+	}
+	if got = Summary("", 200); got != "" {
+		t.Errorf("%q", got)
+	}
+}
+
 func offer(change func(*Job)) Job {
 	j := Job{
 		Title: "Senior DevOps Engineer (m/f/d)", Company: "Acme", Remote: true, Places: []string{"Germany"}, Text: "Kubernetes and Terraform.",
