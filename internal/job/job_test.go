@@ -177,6 +177,52 @@ func TestSameJobOnTwoSites(t *testing.T) {
 	}
 }
 
+func TestKey(t *testing.T) {
+	key := func(company, title string) string { return Job{Company: company, Title: title}.Key() }
+	same := key("Acme", "Senior DevOps Engineer")
+	for _, title := range []string{
+		"Senior DevOps Engineer (m/w/d)", "Senior DevOps Engineer m/f/d", "Senior DevOps Engineer | Germany | Remote", "Senior DevOps Engineer - Remote",
+		"Senior DevOps Engineer, London, UK", "Senior DevOps Engineer – EMEA (Remote)", "Remote Senior DevOps Engineer",
+	} {
+		if key("ACME GmbH", title) != same {
+			t.Errorf("%s: another job", title)
+		}
+	}
+	for _, title := range []string{"DevOps Engineer", "Senior DevOps Engineer, Cloud", "Senior DevOps Engineer - Payments", "Senior DevOps Engineer II"} {
+		if key("Acme", title) == same {
+			t.Errorf("%s: the same job", title)
+		}
+	}
+	if key("Other", "Senior DevOps Engineer") == same {
+		t.Error("another company's")
+	}
+}
+
+func TestOffices(t *testing.T) {
+	now := time.Now()
+	office := offer(func(j *Job) { j.Remote, j.Places, j.Where = false, []string{"France"}, "Paris" })
+	home := offer(func(j *Job) { j.Places = []string{"United States"} })
+	if office.ID == home.ID || office.Key() != home.Key() {
+		t.Fatal("an office in Paris and a remote job in the US are one")
+	}
+	f := Default()
+	if _, ok := f.Match(office, now); ok {
+		t.Error("an office job among the remote ones")
+	}
+	f.Remote, f.Towns = false, []string{"paris"}
+	if _, ok := f.Match(office, now); !ok {
+		t.Error("the office in Paris is missing")
+	}
+	f.Towns = []string{"lyon"}
+	if _, ok := f.Match(office, now); ok {
+		t.Error("another town")
+	}
+	more := Merge(office, offer(func(j *Job) { j.Remote, j.Places, j.Where = false, []string{"France"}, "Lyon" }))
+	if _, ok := f.Match(more, now); !ok || more.Where != "Paris · Lyon" {
+		t.Errorf("the second town is lost: %s", more.Where)
+	}
+}
+
 func TestClean(t *testing.T) {
 	for name, change := range map[string]func(*Filter){
 		"no title": func(f *Filter) { f.Titles = []string{" "} }, "a made-up place": func(f *Filter) { f.Places = []string{"Mars"} },

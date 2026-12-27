@@ -29,7 +29,7 @@ type Bot struct {
 	Webhook string `json:"webhook"`
 	Channel string `json:"channel"` // the webhook's name on Discord
 
-	// Told are the jobs that were posted, or were there before the bot.
+	// Told are the jobs, by their Key, that were posted, or were there before the bot.
 	Told    map[string]time.Time `json:"told"`
 	Posted  int                  `json:"posted"`
 	Last    time.Time            `json:"last,omitzero"`  // round
@@ -154,12 +154,28 @@ type Hit struct {
 // Hits are the jobs a filter wants, newest first.
 func Hits(f job.Filter, jobs []job.Job, now time.Time) []Hit {
 	out := []Hit{}
+	at, named := map[string]int{}, map[string]bool{}
 	for _, j := range jobs {
-		if skills, ok := f.Match(j, now); ok {
-			out = append(out, Hit{j, skills})
+		skills, ok := f.Match(j, now)
+		if !ok {
+			continue
 		}
+		// One job may be there twice, in an office and remote.
+		key := j.Key()
+		if i, ok := at[key]; ok {
+			if j.Remote && !out[i].Remote {
+				out[i] = Hit{j, skills}
+			}
+			continue
+		}
+		at[key] = len(out)
+		if j.Company != "" {
+			named[j.Name()] = true
+		}
+		out = append(out, Hit{j, skills})
 	}
-	return out
+	// A site that doesn't tell the company: most likely the same as another's.
+	return slices.DeleteFunc(out, func(h Hit) bool { return h.Company == "" && named[h.Name()] })
 }
 
 const (
@@ -187,10 +203,10 @@ func (b Bot) ready(now time.Time, zone *time.Location) bool {
 // many are only on the page.
 func (b Bot) news(jobs []job.Job, now time.Time) (post []Hit, more int, told []string) {
 	for _, h := range Hits(b.Filter, jobs, now) {
-		if _, ok := b.Told[h.ID]; ok {
+		if _, ok := b.Told[h.Key()]; ok {
 			continue
 		}
-		told = append(told, h.ID)
+		told = append(told, h.Key())
 		if now.Sub(h.Posted) < fresh {
 			post = append(post, h)
 		}

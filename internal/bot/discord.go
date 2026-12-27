@@ -94,7 +94,7 @@ func (h Hit) embed() embed {
 	}
 	first = append(first, "📍 "+escaper.Replace(h.Where))
 	if !h.Remote {
-		first[len(first)-1] += " (not remote)"
+		first[len(first)-1] += " (office or hybrid)"
 	}
 	lines := []string{strings.Join(first, " · ")}
 	about := []string{}
@@ -233,7 +233,7 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 	if early {
 		more, told = 0, nil
 		for _, h := range news {
-			told = append(told, h.ID)
+			told = append(told, h.Key())
 		}
 	}
 	// What was started is finished even if the app stops: a post that is out has
@@ -254,7 +254,7 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 			// The rest comes next time.
 			told = nil
 			for _, h := range slices.Concat(parts[:i]...) {
-				told = append(told, h.ID)
+				told = append(told, h.Key())
 			}
 			break
 		}

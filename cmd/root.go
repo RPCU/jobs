@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
@@ -75,6 +76,7 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger, backgro
 	if err != nil {
 		return nil, err
 	}
+	debug.SetMemoryLimit(384 << 20) // the pod has 512 MiB
 	board := source.Open(filepath.Join(filepath.Dir(cfg.DataFile), "found.json"), log)
 	board.Filters = func() []job.Filter {
 		var out []job.Filter

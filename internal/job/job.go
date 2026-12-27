@@ -38,7 +38,9 @@ type Job struct {
 	Salary Salary    `json:"salary"`
 	Posted time.Time `json:"posted"`
 	Until  time.Time `json:"until,omitzero"`
-	Text   string    `json:"text,omitempty"`
+	// Direct is from the company itself: open as long as it is on its list.
+	Direct bool   `json:"direct,omitempty"`
+	Text   string `json:"text,omitempty"`
 }
 
 // Levels and Types are what a filter can ask for.
@@ -47,12 +49,16 @@ var (
 	Types  = []string{"full-time", "contract", "part-time", "internship"}
 )
 
-const maxText = 8000
+const maxText = 6000
 
 // Finish fills in what a source doesn't say itself.
 func (j *Job) Finish() {
 	j.Title, j.Company = Line(j.Title, 160), Line(j.Company, 80)
-	j.ID = id(j.Company, j.Title)
+	j.ID = j.Key()
+	if !j.Remote {
+		// Kept apart: an office in Paris and remote in the US aren't remote in Paris.
+		j.ID += "-office"
+	}
 	// A "Staff Engineer" is often filed under senior.
 	j.Level = cmp.Or(level(j.Title), j.Level)
 	j.Type = kind(j.Type)
@@ -64,20 +70,53 @@ func (j *Job) Finish() {
 	}
 }
 
-var brackets = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
+var (
+	brackets = regexp.MustCompile(`\([^)]*\)|\[[^\]]*\]`)
+	genders  = regexp.MustCompile(`(?i)\b[mfwhdx]\s?[/|]\s?[mfwhdx](\s?[/|]\s?[mfwhdx*]+)?\b`)
+	parts    = regexp.MustCompile(`\s+[-–—|·]\s+|\s*[|,]\s+`)
+	legal    = regexp.MustCompile(` (gmbh|inc|ltd|limited|llc|sas|sa|ag|se|bv|b v|corp|corporation|co|plc|ab|oy|kk|k k)( co kg)? $`)
+)
 
-// id is the same for one job on two sites, or in two cities.
-func id(company, title string) string {
-	short := strings.TrimSpace(Norm(brackets.ReplaceAllString(title, " ")))
-	if short == "" {
-		short = Norm(title)
+// short is what tells one title from another: "SRE (m/f/d) | Germany | Remote"
+// is "sre".
+func short(title string) string {
+	t := genders.ReplaceAllString(brackets.ReplaceAllString(title, " "), " ")
+	keep := []string{}
+	for i, p := range parts.Split(t, -1) {
+		n := Norm(p)
+		place := len(strings.Fields(n)) <= 4 && !IT(p) && (len(Places(p)) > 0 || hasAny(n, "remote", "hybrid", "onsite", "home based"))
+		if i == 0 || !place {
+			keep = append(keep, strings.TrimSpace(n))
+		}
 	}
-	sum := sha256.Sum256([]byte(strings.TrimSpace(Norm(company)) + "|" + short))
+	out := strings.Join(strings.Fields(strings.Join(keep, " ")), " ")
+	out = strings.TrimSuffix(strings.TrimPrefix(out, "remote "), " remote")
+	if out == "" {
+		return strings.TrimSpace(Norm(title))
+	}
+	return out
+}
+
+func hash(s string) string {
+	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:8])
 }
 
+// Key is the same for one job on two sites, in two towns, or in an office and
+// at home.
+func (j Job) Key() string {
+	return hash(strings.TrimSpace(legal.ReplaceAllString(Norm(j.Company), "")) + "|" + short(j.Title))
+}
+
+// Name is the key without the company, for sites that don't tell it.
+func (j Job) Name() string { return short(j.Title) }
+
 // Merge puts the same job of another source, or another city, into one.
 func Merge(a, b Job) Job {
+	if b.Direct && !a.Direct { // the company's own page first
+		a.Links = append(slices.Clone(b.Links), a.Links...)
+	}
+	a.Direct = a.Direct || b.Direct
 	for _, l := range b.Links {
 		// One link per source: a job in ten cities has ten pages.
 		if !slices.ContainsFunc(a.Links, func(x Link) bool { return x.Source == l.Source }) {
@@ -94,7 +133,13 @@ func Merge(a, b Job) Job {
 					places = append(places, p)
 				}
 			}
-			if len(places) > len(a.Places) {
+			switch {
+			case !a.Remote: // the towns matter
+				if !strings.Contains(a.Where, b.Where) && len(a.Where) < 200 {
+					a.Where += " · " + b.Where
+				}
+				a.Places = places
+			case len(places) > len(a.Places):
 				a.Places, a.Where = places, Where(places)
 			}
 		}
@@ -104,7 +149,6 @@ func Merge(a, b Job) Job {
 	} else {
 		a.Zones = slices.Compact(slices.Sorted(slices.Values(slices.Concat(a.Zones, b.Zones))))
 	}
-	a.Remote = a.Remote || b.Remote
 	a.Level, a.Type = cmp.Or(a.Level, b.Level), cmp.Or(a.Type, b.Type)
 	if a.Salary.Max == 0 {
 		a.Salary = b.Salary
@@ -153,6 +197,16 @@ func Has(norm, words string) bool {
 
 func hasAny(norm string, words ...string) bool {
 	return slices.ContainsFunc(words, func(w string) bool { return Has(norm, w) })
+}
+
+// IT tells whether a title is of a job in IT.
+func IT(title string) bool {
+	t := Norm(title)
+	return hasAny(t, "engineer", "engineers", "engineering", "developer", "developers", "devops", "devsecops", "sre", "architect", "administrator", "sysadmin",
+		"programmer", "software", "security", "cybersecurity", "infrastructure", "platform", "cloud", "kubernetes", "network", "linux", "data", "database",
+		"machine learning", "ml", "ai", "scientist", "researcher", "qa", "it support", "it", "technical", "tech lead", "cto", "backend", "frontend",
+		"full stack", "fullstack", "développeur", "ingénieur", "entwickler", "administrateur", "エンジニア") &&
+		!hasAny(t, "sales", "account executive", "account manager", "recruiter", "marketing", "counsel", "legal", "accountant", "accounting")
 }
 
 func level(title string) string {

@@ -1,6 +1,7 @@
 package source
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,8 +24,8 @@ import (
 
 const (
 	keep     = 45 * 24 * time.Hour // after it was posted
-	maxJobs  = 4000
-	maxBytes = 16 << 20
+	maxJobs  = 10000
+	maxBytes = 32 << 20
 	retry    = 30 * time.Minute
 )
 
@@ -46,10 +48,62 @@ type Board struct {
 	wake  chan struct{}
 }
 
-// kept is the file. Next is there so that a restart doesn't read it all again.
+// kept is the file: Next, so that a restart doesn't read it all again, then one
+// job after the other. As a single value it would need several times its size in
+// memory.
 type kept struct {
-	Jobs map[string]job.Job   `json:"jobs"`
-	Next map[string]time.Time `json:"next"`
+	Jobs map[string]job.Job
+	Next map[string]time.Time
+}
+
+func store(path string, k kept) error {
+	f, err := os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	w := bufio.NewWriter(f)
+	e := json.NewEncoder(w)
+	err = e.Encode(k.Next)
+	for _, j := range k.Jobs {
+		if err == nil {
+			err = e.Encode(j)
+		}
+	}
+	if err = errors.Join(err, w.Flush(), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+func load(path string) (kept, error) {
+	k := kept{Jobs: map[string]job.Job{}}
+	f, err := os.Open(path)
+	if err != nil {
+		return k, err
+	}
+	defer f.Close()
+	d := json.NewDecoder(bufio.NewReader(f))
+	var next map[string]json.RawMessage
+	if err := d.Decode(&next); err != nil {
+		return k, err
+	}
+	k.Next = map[string]time.Time{}
+	for u, raw := range next {
+		var t time.Time
+		if err := json.Unmarshal(raw, &t); err != nil {
+			return k, err // the file of an older version
+		}
+		k.Next[u] = t
+	}
+	for {
+		var j job.Job
+		if err := d.Decode(&j); err == io.EOF {
+			return k, nil
+		} else if err != nil {
+			return k, err
+		}
+		k.Jobs[j.ID] = j
+	}
 }
 
 // Status is how a source is doing.
@@ -75,11 +129,7 @@ func Open(path string, log *slog.Logger) *Board {
 	if path == "" {
 		return b
 	}
-	raw, err := os.ReadFile(path)
-	var k kept
-	if err == nil {
-		err = json.Unmarshal(raw, &k)
-	}
+	k, err := load(path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Warn("read the jobs kept from before", "error", err)
 	}
@@ -106,7 +156,7 @@ func (b *Board) Put(list []job.Job) {
 func (b *Board) prune() {
 	now := b.now()
 	maps.DeleteFunc(b.jobs, func(_ string, j job.Job) bool {
-		return now.Sub(j.Posted) > keep || (!j.Until.IsZero() && now.After(j.Until))
+		return (!j.Direct && now.Sub(j.Posted) > keep) || (!j.Until.IsZero() && now.After(j.Until))
 	})
 	if len(b.jobs) > maxJobs {
 		for _, j := range b.sorted()[maxJobs:] {
@@ -186,7 +236,7 @@ func (b *Board) Run(ctx context.Context) {
 			b.read(ctx, list[0])
 			select {
 			case <-ctx.Done():
-			case <-time.After(b.pause):
+			case <-time.After(b.wait(list)):
 			}
 		}
 		b.save()
@@ -200,6 +250,15 @@ func (b *Board) Run(ctx context.Context) {
 		case <-b.wake:
 		}
 	}
+}
+
+// wait is the pause before the next call: longer if it goes to the same small
+// site, short for the recruiting tools, which are made for this.
+func (b *Board) wait(list []feed) time.Duration {
+	if len(list) > 1 && strings.HasSuffix(list[1].source, " careers") {
+		return b.pause / 4
+	}
+	return b.pause
 }
 
 func (b *Board) read(ctx context.Context, f feed) {
@@ -238,7 +297,26 @@ func (b *Board) read(ctx context.Context, f feed) {
 }
 
 func (b *Board) fetch(ctx context.Context, f feed) ([]job.Job, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
+	body, err := b.get(ctx, f.url)
+	if err == nil && f.follow != nil {
+		next := f.follow(body)
+		if next == "" {
+			return nil, errors.New("the page with the jobs isn't there")
+		}
+		body, err = b.get(ctx, next)
+	}
+	if err != nil {
+		return nil, err
+	}
+	list, err := f.parse(body)
+	if err != nil {
+		return nil, fmt.Errorf("understand the answer: %w", err)
+	}
+	return list, nil
+}
+
+func (b *Board) get(ctx context.Context, address string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -256,17 +334,10 @@ func (b *Board) fetch(ctx context.Context, f feed) ([]job.Job, error) {
 		return nil, statusError(res.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxBytes+1))
-	if err != nil {
-		return nil, err
+	if err == nil && len(body) > maxBytes {
+		err = errors.New("the answer is too big")
 	}
-	if len(body) > maxBytes {
-		return nil, errors.New("the answer is too big")
-	}
-	list, err := f.parse(body)
-	if err != nil {
-		return nil, fmt.Errorf("understand the answer: %w", err)
-	}
-	return list, nil
+	return body, err
 }
 
 func (b *Board) save() {
@@ -275,13 +346,7 @@ func (b *Board) save() {
 	if !b.dirty || b.path == "" {
 		return
 	}
-	raw, err := json.Marshal(kept{b.jobs, b.next})
-	if err == nil {
-		if err = os.WriteFile(b.path+".tmp", raw, 0o600); err == nil {
-			err = os.Rename(b.path+".tmp", b.path)
-		}
-	}
-	if err != nil {
+	if err := store(b.path, kept{b.jobs, b.next}); err != nil {
 		b.Log.Warn("keep the jobs", "error", err)
 		return
 	}

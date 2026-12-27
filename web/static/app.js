@@ -101,9 +101,9 @@ function draw() {
   const { bots } = state, on = bots.filter((b) => b.on && b.linked)
   $('hero').dataset.state = bots.some((b) => b.problem) ? 'bad' : on.length ? 'good' : 'loading'
   $('headline').textContent = on.length ? `${plural(on.length, 'bot')} looking for jobs` : bots.length ? 'Give your bot a Discord channel' : 'Make your first bot'
-  $('subline').textContent = state.reading ? `Reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 18), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and posts the ones you want on Discord.`
+  $('subline').textContent = state.reading ? `Reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 25), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and ${state.companies} companies, and posts the ones you want on Discord.`
   $('bots').replaceChildren(...bots.map(row))
-  $('sites').replaceChildren('Jobs from ', ...state.sites.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : '']), '.')
+  $('sites').replaceChildren(`Jobs from the career pages of ${state.companies} companies, `, ...state.sites.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : '']), '.')
   if (!bots.some((b) => b.id === open)) open = bots[0]?.id || ''
   results()
 }
@@ -140,7 +140,7 @@ function show(id) {
   $('found').scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
-const about = (j) => [j.company, j.where, !j.remote && 'not remote', upper(j.level), j.type && j.type !== 'full-time' && upper(j.type)].filter(Boolean).join(' · ')
+const about = (j) => [j.company, j.where, !j.remote && 'office or hybrid', upper(j.level), j.type && j.type !== 'full-time' && upper(j.type)].filter(Boolean).join(' · ')
 const tagList = (j, n) => j.skills.length > 0 && el('span', { class: 'tags' }, j.skills.slice(0, n).map((s) => el('span', {}, s)))
 // read shows the whole offer here; the application itself is on its site.
 async function read(j) {
@@ -219,8 +219,8 @@ const group = (label, node, hint) => el('div', { class: 'field', role: 'group', 
 const boxes = (names, on, all) => names.map((n) => el('label', { class: 'check' }, el('input', { type: 'checkbox', value: n, checked: on.includes(n) }), all(n)))
 const ticked = (list) => list.map((l) => l.firstChild).filter((i) => i.checked).map((i) => i.value)
 
-function edit(b, discord) {
-  const v = b || { name: '', on: true, daily: false, team: state.admin, filter: { ...state.start } }
+function edit(b, discord, preset) {
+  const v = b || { name: preset?.name || '', on: true, daily: false, team: state.admin, filter: { ...(preset || state.presets[0]).filter } }
   let timer, turn = 0
   const change1 = () => { clearTimeout(timer); timer = setTimeout(preview, 350) }
   const f = v.filter
@@ -228,6 +228,7 @@ function edit(b, discord) {
   const skills = tags(f.skills, { placeholder: 'Add a skill…', change: change1 })
   const without = tags(f.without, { placeholder: 'Add a word…', change: change1 })
   const places = tags(f.places, { placeholder: f.places.length ? 'Add a place…' : 'Any country', choices: state.places, change: change1 })
+  const towns = tags(f.towns || [], { placeholder: 'Any town', change: change1 })
   const levels = boxes(state.levels, f.levels, upper), types = boxes(state.types, f.types, upper)
   const i = {
     name: el('input', { required: true, maxlength: 60, value: v.name, placeholder: 'Platform jobs in Europe' }),
@@ -240,7 +241,7 @@ function edit(b, discord) {
     on: el('input', { type: 'checkbox', checked: v.on }), team: el('input', { type: 'checkbox', checked: v.team }),
     off: el('input', { type: 'checkbox' }),
   }
-  const filter = () => ({ titles: titles.get(), skills: skills.get(), without: without.get(), places: places.get(), minSkills: Math.min(+i.min.value || 0, skills.get().length),
+  const filter = () => ({ titles: titles.get(), skills: skills.get(), without: without.get(), places: places.get(), towns: towns.get(), minSkills: Math.min(+i.min.value || 0, skills.get().length),
     remote: i.remote.checked, levels: ticked(levels), types: ticked(types), salary: Math.round(+i.salary.value || 0), paid: i.paid.checked, zone: i.zone.value.trim() })
   const out = el('div', { class: 'preview', 'aria-live': 'polite' })
   async function preview() {
@@ -261,6 +262,7 @@ function edit(b, discord) {
     if (button) button.disabled = false
   }
   drawer(b ? `Edit ${b.name}` : 'New bot', el('form', { class: 'form', onsubmit: save, oninput: change1 },
+    !b && group('Start from', el('div', { class: 'presets' }, state.presets.map((p) => el('button', { class: 'btn', type: 'button', 'aria-pressed': String(p === (preset || state.presets[0])), onclick: () => edit(null, false, p) }, p.name))), 'You can change everything after.'),
     out,
     field('Name', i.name, 'Also its name on Discord.'),
     el('fieldset', {}, el('legend', {}, 'Discord'),
@@ -269,7 +271,8 @@ function edit(b, discord) {
       field('Posts', i.pace)),
     group('Job titles', titles.node, 'One of them has to be in the title. Press Enter after each.'),
     group('Where', places.node, 'Countries or regions the job is open to. “Worldwide” means open to everyone. Empty: any country.'),
-    el('label', { class: 'check' }, i.remote, 'Remote jobs only'),
+    el('label', { class: 'check' }, i.remote, 'Remote jobs only: leaves out offices, hybrid ones and those that don’t say'),
+    group('Towns, for office jobs', towns.node, 'Only used when the box above isn’t ticked. For example Paris or Tokyo.'),
     group('Skills', skills.node, 'Looked for in the whole job offer.'),
     field('How many of these skills at least', i.min),
     group('Not in the title', without.node),

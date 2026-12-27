@@ -22,8 +22,10 @@ type Filter struct {
 	Without []string `json:"without"`
 	Places  []string `json:"places"`
 	Remote  bool     `json:"remote"` // only remote jobs
-	Levels  []string `json:"levels"`
-	Types   []string `json:"types"`
+	// Towns, for the jobs that aren't remote.
+	Towns  []string `json:"towns"`
+	Levels []string `json:"levels"`
+	Types  []string `json:"types"`
 	// Salary is the least a year, in euros. Paid also leaves out the jobs that
 	// don't say what they pay.
 	Salary int  `json:"salary"`
@@ -47,8 +49,66 @@ func Default() Filter {
 		MinSkills: 1,
 		Without:   []string{"sales", "account executive", "recruiter", "marketing", "intern", "internship"},
 		Places:    []string{Europe, World},
+		Towns:     []string{},
 		Remote:    true, Levels: []string{}, Types: []string{},
 	}
+}
+
+// Preset is a filter to start from.
+type Preset struct {
+	Name   string `json:"name"`
+	Filter Filter `json:"filter"`
+}
+
+// Presets are for other trades in IT.
+func Presets() []Preset {
+	out := []Preset{{"Platform, SRE and DevOps", Default()}}
+	for _, p := range []struct {
+		name           string
+		titles, skills []string
+	}{
+		{
+			"Software development",
+			[]string{
+				"software engineer", "software developer", "backend", "back end", "frontend", "front end", "full stack", "fullstack", "web developer",
+				"golang", "python developer", "java developer", "mobile engineer", "android", "ios", "développeur", "softwareentwickler",
+			},
+			[]string{
+				"golang", "rust", "python", "java", "kotlin", "typescript", "javascript", "react", "vue", "node.js", "php", "symfony", "c++", "c#", ".net", "ruby",
+				"swift", "postgresql", "graphql", "docker", "kubernetes",
+			},
+		},
+		{
+			"Security",
+			[]string{
+				"security engineer", "security analyst", "security architect", "security operations", "cybersecurity", "cyber security", "soc analyst", "pentester",
+				"penetration tester", "application security", "cloud security", "infrastructure security", "detection engineer", "incident response", "red team",
+			},
+			[]string{"siem", "soc", "iso 27001", "pentest", "vulnerability", "threat", "iam", "zero trust", "owasp", "cloud", "kubernetes", "python", "linux"},
+		},
+		{
+			"Data and AI",
+			[]string{
+				"data engineer", "data scientist", "data analyst", "analytics engineer", "machine learning", "ml engineer", "mlops", "ai engineer", "data platform",
+				"research engineer", "database engineer", "database administrator",
+			},
+			[]string{"python", "sql", "spark", "airflow", "dbt", "snowflake", "bigquery", "databricks", "kafka", "pytorch", "llm", "postgresql", "kubernetes", "tableau"},
+		},
+		{
+			"Systems, network and support",
+			[]string{
+				"system administrator", "systems administrator", "sysadmin", "system engineer", "systems engineer", "network engineer", "network administrator",
+				"linux engineer", "linux administrator", "it support", "it administrator", "support engineer", "technical support", "it engineer", "it specialist",
+				"administrateur système", "ingénieur système", "systemadministrator",
+			},
+			[]string{"linux", "windows", "active directory", "vmware", "proxmox", "cisco", "dns", "vpn", "ansible", "bash", "powershell", "azure", "microsoft 365"},
+		},
+	} {
+		f := Default()
+		f.Titles, f.Skills = p.titles, p.skills
+		out = append(out, Preset{p.name, f})
+	}
+	return out
 }
 
 func words(name string, in []string, limit int) ([]string, error) {
@@ -72,7 +132,7 @@ func (f *Filter) Clean() error {
 		name  string
 		list  *[]string
 		limit int
-	}{{"job titles", &f.Titles, 30}, {"skills", &f.Skills, 60}, {"words to leave out", &f.Without, 40}} {
+	}{{"job titles", &f.Titles, 30}, {"skills", &f.Skills, 60}, {"words to leave out", &f.Without, 40}, {"towns", &f.Towns, 20}} {
 		if *l.list, err = words(l.name, *l.list, l.limit); err != nil {
 			return err
 		}
@@ -119,6 +179,9 @@ func (f Filter) Titled(title string) bool {
 // doesn't say never leaves it out, except its salary when Paid is set.
 func (f Filter) Match(j Job, now time.Time) ([]string, bool) {
 	if !f.Titled(j.Title) || (f.Remote && !j.Remote) {
+		return nil, false
+	}
+	if !j.Remote && len(f.Towns) > 0 && !hasAny(Norm(j.Where), f.Towns...) {
 		return nil, false
 	}
 	if len(f.Places) > 0 && len(j.Places) > 0 && !slices.ContainsFunc(f.Places, func(p string) bool { return open(j.Places, p) }) {

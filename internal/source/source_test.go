@@ -78,6 +78,85 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestCompanies(t *testing.T) {
+	now := time.Now().Format(time.RFC3339)
+	for name, c := range map[string]struct {
+		parse    func([]byte, string) ([]job.Job, error)
+		in, want string
+	}{
+		"greenhouse": {
+			greenhouse,
+			`{"jobs":[{"title":"SRE","absolute_url":"https://acme.test/1","first_published":"` + now + `","location":{"name":"Germany (Remote)"},
+			"content":"&lt;p&gt;Run &lt;b&gt;Kubernetes&lt;/b&gt;&lt;/p&gt;","pay_input_ranges":[{"min_cents":7000000,"max_cents":9000000,"currency_type":"EUR"}]},
+			{"title":"Cook","absolute_url":"https://acme.test/2","first_published":"` + now + `","location":{"name":"Paris"}}]}`,
+			"SRE|Germany (Remote)|Germany|true|90000|Run Kubernetes",
+		},
+		"lever": {
+			lever,
+			`[{"text":"SRE","hostedUrl":"https://jobs.lever.co/x","createdAt":1795593865351,"country":"JP","workplaceType":"hybrid",
+			"categories":{"location":"Tokyo"},"descriptionPlain":"Hello","lists":[{"text":"You","content":"<li>Go</li>"}]}]`,
+			"SRE|Tokyo|Japan|false|0|Hello\nYou\n• Go",
+		},
+		"ashby": {
+			ashby,
+			`{"jobs":[{"title":"SRE","jobUrl":"https://jobs.ashbyhq.com/x","publishedAt":"` + now + `","isListed":true,"isRemote":true,"workplaceType":"Hybrid",
+			"location":"Paris","secondaryLocations":[{"location":"Berlin"}],"descriptionPlain":"a < b"},{"title":"SRE 2","isListed":false}]}`,
+			"SRE|Paris, Berlin|France,Germany|false|0|a < b",
+		},
+		"teamtailor": {
+			teamtailor,
+			`<rss xmlns:tt="https://teamtailor.com/locations"><channel><item><title>SRE</title><link>https://acme.test/x</link>
+			<pubDate>Wed, 07 Oct 2026 16:50:40 +0200</pubDate><remoteStatus>fully</remoteStatus><description>&lt;p&gt;Hi</description>
+			<tt:locations><tt:location><tt:city>Paris</tt:city><tt:country>France</tt:country></tt:location></tt:locations></item>
+			<item><title>DEMO – Developer</title><link>https://acme.test/y</link><pubDate>Wed, 07 Oct 2026 16:50:40 +0200</pubDate></item></channel></rss>`,
+			"SRE|Paris, France|France|true|0|Hi",
+		},
+	} {
+		list, err := c.parse([]byte(c.in), "Acme")
+		if err != nil || len(list) != 1 {
+			t.Errorf("%s: %v %v", name, list, err)
+			continue
+		}
+		j := list[0]
+		got := strings.Join([]string{j.Title, j.Where, strings.Join(j.Places, ","), strconv.FormatBool(j.Remote), strconv.Itoa(j.Salary.Max), j.Text}, "|")
+		if got != c.want || !j.Direct || j.Company != "Acme" {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	seen := map[string]bool{}
+	for _, f := range companyFeeds() {
+		if f.parse == nil || seen[f.source] || seen[f.url] {
+			t.Errorf("%s is there twice, or can't be read", f.source)
+		}
+		seen[f.source], seen[f.url] = true, true
+	}
+}
+
+func TestRemote(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Remote, EMEA": true, "Home based - Worldwide": true, "Anywhere in France": true, "HYBRID (Berlin) or REMOTE": true,
+		"Paris": false, "Hybrid": false, "NO REMOTE": false, "Remote-friendly, Paris": false, "": false,
+	} {
+		if remote(text) != want {
+			t.Errorf("%q", text)
+		}
+	}
+}
+
+func TestHackerNews(t *testing.T) {
+	list, err := hackerNews([]byte(`{"hits":[
+		{"objectID":"1","story_id":9,"parent_id":9,"story_title":"Ask HN: Who is hiring? (December 2026)","created_at_i":1796140900,
+		"comment_text":"Ojin | Staff Platform Engineer | HYBRID (Berlin) or REMOTE (CET) | Full-time | €90k-€110k<p>Hi HN! <a href=\"https:&#x2F;&#x2F;x.test\">x</a>"},
+		{"objectID":"2","story_id":9,"parent_id":1,"story_title":"Ask HN: Who is hiring? (December 2026)","comment_text":"A | Engineer | REMOTE"},
+		{"objectID":"3","story_id":9,"parent_id":9,"story_title":"Ask HN: Who wants to be hired?","comment_text":"A | Engineer | REMOTE"}]}`))
+	if err != nil || len(list) != 1 {
+		t.Fatal(list, err)
+	}
+	if j := list[0]; j.Title != "Staff Platform Engineer" || j.Company != "Ojin" || !j.Remote || j.Salary.Max != 110000 || !strings.Contains(j.Text, "Hi HN!") {
+		t.Errorf("%+v", j)
+	}
+}
+
 func TestLink(t *testing.T) {
 	for in, ok := range map[string]bool{
 		"https://a.test/x": true, "https://www.a.test/x": true, "http://a.test/x": false, "https://a.test.evil.test/": false, "https://nota.test/": false,
@@ -94,7 +173,7 @@ func TestSearches(t *testing.T) {
 	long.Places = []string{"France", "Germany", "Spain", "Italy", "Poland", "Sweden", "Norway", "Japan"}
 	list := feeds([]job.Filter{long, short, short})
 	last := list[len(list)-1].url
-	if len(list) != len(fixed)+maxSearches || !strings.Contains(last, "&country=") {
+	if len(list) != len(fixed)+len(companies)+maxSearches || !strings.Contains(last, "&country=") {
 		t.Errorf("%d %s", len(list), last)
 	}
 	found := 0
@@ -129,6 +208,9 @@ func TestReading(t *testing.T) {
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("[]"))}, nil
 	})
 	b.pause = 0
+	for _, f := range companyFeeds() {
+		b.next[f.url] = now.Add(1000 * time.Hour)
+	}
 	status = 429
 	round := func() {
 		for i := 0; i < 50 && !b.Settled(); i++ {

@@ -233,3 +233,5 @@ body:has(dialog[open]) { overflow: hidden; }
 .offer .head { margin-top: 10px; font-weight: 650; }
 .offer .point { padding-left: 1em; text-indent: -.9em; }
 .form-act a.btn { white-space: normal; }
+
+.presets .btn[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); }

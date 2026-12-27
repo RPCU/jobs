@@ -40,7 +40,7 @@ var countries = []country{
 	}},
 	{"Greece", "GR", []string{EU}, []string{"athens"}},
 	{"Hungary", "HU", []string{EU}, []string{"budapest"}},
-	{"Ireland", "IE", []string{EU}, []string{"dublin"}},
+	{"Ireland", "IE", []string{EU}, []string{"dublin", "cork"}},
 	{"Italy", "IT", []string{EU}, []string{"milan", "rome"}},
 	{"Latvia", "LV", []string{EU}, []string{"riga"}},
 	{"Lithuania", "LT", []string{EU}, []string{"vilnius"}},
@@ -77,7 +77,39 @@ var countries = []country{
 	{"Turkey", "TR", []string{Europe, MidE}, []string{"türkiye", "istanbul"}},
 	{"Georgia", "GE", []string{Europe}, []string{"tbilisi"}},
 	{"Armenia", "AM", []string{Europe}, nil},
-	{"United States", "US", []string{NorthA}, []string{"usa", "us", "u.s", "united states of america", "new york", "san francisco"}},
+	{
+		"United States",
+		"US",
+		[]string{NorthA},
+		[]string{
+			"usa",
+			"us",
+			"u.s",
+			"united states of america",
+			"new york",
+			"nyc",
+			"san francisco",
+			"sf",
+			"california",
+			"texas",
+			"washington",
+			"colorado",
+			"illinois",
+			"massachusetts",
+			"virginia",
+			"florida",
+			"seattle",
+			"austin",
+			"boston",
+			"chicago",
+			"denver",
+			"atlanta",
+			"los angeles",
+			"san jose",
+			"palo alto",
+			"mountain view",
+		},
+	},
 	{"Canada", "CA", []string{NorthA}, []string{"toronto", "montreal", "vancouver"}},
 	{"Mexico", "MX", []string{NorthA, LatinA}, nil},
 	{"Argentina", "AR", []string{LatinA}, nil},
@@ -93,7 +125,7 @@ var countries = []country{
 	{"Taiwan", "TW", []string{Asia}, []string{"taipei"}},
 	{"Hong Kong", "HK", []string{Asia}, nil},
 	{"Singapore", "SG", []string{Asia}, nil},
-	{"India", "IN", []string{Asia}, []string{"bangalore", "bengaluru"}},
+	{"India", "IN", []string{Asia}, []string{"bangalore", "bengaluru", "hyderabad", "pune"}},
 	{"Indonesia", "ID", []string{Asia}, nil},
 	{"Malaysia", "MY", []string{Asia}, []string{"kuala lumpur"}},
 	{"Pakistan", "PK", []string{Asia}, nil},
@@ -123,7 +155,7 @@ var regions = []struct {
 	{Europe, []string{"europe", "european", "cet", "european timezones"}, []string{Europe}},
 	{"", []string{"emea"}, []string{Europe, MidE, Africa}},
 	{"", []string{"apac", "asia pacific"}, []string{Asia, Ocean}},
-	{"", []string{"americas"}, []string{NorthA, LatinA}},
+	{"", []string{"americas", "amer"}, []string{NorthA, LatinA}},
 	{Asia, []string{"asia"}, []string{Asia}},
 	{NorthA, []string{"north america"}, []string{NorthA}},
 	{LatinA, []string{"latin america", "latam", "south america"}, []string{LatinA}},
@@ -158,10 +190,26 @@ func Code(name string) string {
 	return ""
 }
 
+// Named is the country of two letters, or empty.
+func Named(code string) string {
+	for _, c := range countries {
+		if c.code == strings.ToUpper(code) {
+			return c.name
+		}
+	}
+	return ""
+}
+
 // Places finds the countries and regions in a text. "South Africa" isn't also
 // Africa: what was found is taken out before the regions are looked for.
 func Places(text string) []string {
 	t := strings.ReplaceAll(Norm(text), " northern ireland ", " uk ")
+	for _, n := range []string{"日本", "東京", "静岡"} { // written without spaces
+		if strings.Contains(t, n) {
+			t += "japan "
+			break
+		}
+	}
 	var out []string
 	add := func(p string) {
 		if !slices.Contains(out, p) {

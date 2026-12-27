@@ -20,6 +20,8 @@ type feed struct {
 	source, url string
 	every       time.Duration
 	parse       func([]byte) ([]job.Job, error)
+	// follow, if set, finds in the answer the address that has the jobs.
+	follow func([]byte) string
 }
 
 // Sites are the sources, to credit them on the page.
@@ -34,20 +36,26 @@ var Sites = []struct {
 	{"Jobicy", "https://jobicy.com"},
 	{"Arbeitnow", "https://www.arbeitnow.com"},
 	{"Remotive", "https://remotive.com"},
+	{"Working Nomads", "https://www.workingnomads.com"},
+	{"SwissDevJobs", "https://swissdevjobs.ch"},
+	{"Hacker News", "https://news.ycombinator.com/submitted?id=whoishiring"},
 }
 
 var fixed = []feed{
-	{"EU Remote Jobs", "https://euremotejobs.com/sitemap.rss", 2 * time.Hour, euRemote},
-	{"We Work Remotely", "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss", 3 * time.Hour, wwr},
-	{"We Work Remotely", "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss", 6 * time.Hour, wwr},
-	{"Remote OK", "https://remoteok.com/api", 4 * time.Hour, remoteOK},
-	{"Remote OK", "https://remoteok.com/api?tags=devops", 4 * time.Hour, remoteOK},
-	{"Jobicy", "https://jobicy.com/api/jobs?count=50&tag=devops", 4 * time.Hour, jobicy},
-	{"Jobicy", "https://jobicy.com/api/jobs?count=50&tag=kubernetes", 6 * time.Hour, jobicy},
-	{"Arbeitnow", "https://www.arbeitnow.com/api/job-board-api", 2 * time.Hour, arbeitnow},
-	{"Arbeitnow", "https://www.arbeitnow.com/api/job-board-api?page=2", 6 * time.Hour, arbeitnow},
+	{source: "EU Remote Jobs", url: "https://euremotejobs.com/sitemap.rss", every: 2 * time.Hour, parse: euRemote},
+	{source: "We Work Remotely", url: "https://weworkremotely.com/categories/remote-devops-sysadmin-jobs.rss", every: 3 * time.Hour, parse: wwr},
+	{source: "We Work Remotely", url: "https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss", every: 6 * time.Hour, parse: wwr},
+	{source: "Remote OK", url: "https://remoteok.com/api", every: 4 * time.Hour, parse: remoteOK},
+	{source: "Remote OK", url: "https://remoteok.com/api?tags=devops", every: 4 * time.Hour, parse: remoteOK},
+	{source: "Jobicy", url: "https://jobicy.com/api/jobs?count=50&tag=devops", every: 4 * time.Hour, parse: jobicy},
+	{source: "Jobicy", url: "https://jobicy.com/api/jobs?count=50&tag=kubernetes", every: 6 * time.Hour, parse: jobicy},
+	{source: "Arbeitnow", url: "https://www.arbeitnow.com/api/job-board-api", every: 2 * time.Hour, parse: arbeitnow},
+	{source: "Arbeitnow", url: "https://www.arbeitnow.com/api/job-board-api?page=2", every: 6 * time.Hour, parse: arbeitnow},
 	// They ask for four times a day at most.
-	{"Remotive", "https://remotive.com/api/remote-jobs", 8 * time.Hour, remotive},
+	{source: "Remotive", url: "https://remotive.com/api/remote-jobs", every: 8 * time.Hour, parse: remotive},
+	{source: "Working Nomads", url: "https://www.workingnomads.com/api/exposed_jobs/", every: 6 * time.Hour, parse: workingNomads},
+	{source: "SwissDevJobs", url: "https://swissdevjobs.ch/job_feed.xml", every: 6 * time.Hour, parse: swissDev},
+	hackerNewsFeed,
 }
 
 const maxSearches = 120
@@ -66,14 +74,14 @@ func feeds(filters []job.Filter) []feed {
 		each = append(each, list)
 		longest = max(longest, len(list))
 	}
-	out := slices.Clone(fixed)
+	out := slices.Concat(fixed, companyFeeds())
 	// In turns: one long filter doesn't take the others' place.
 	seen := map[string]bool{}
 	for i := range longest {
 		for _, list := range each {
 			if i < len(list) && !seen[list[i]] && len(seen) < maxSearches {
 				seen[list[i]] = true
-				out = append(out, feed{"Himalayas", list[i], 8 * time.Hour, himalayas})
+				out = append(out, feed{source: "Himalayas", url: list[i], every: 8 * time.Hour, parse: himalayas})
 			}
 		}
 	}
@@ -181,7 +189,7 @@ func himalayas(b []byte) ([]job.Job, error) {
 }
 
 func day(s string) time.Time {
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", time.RFC1123Z, time.RFC1123, "2006-01-02 15:04:05"} {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", time.RFC1123Z, time.RFC1123, "2006-01-02 15:04:05", "02.01.2006"} {
 		if t, err := time.Parse(layout, strings.TrimSpace(s)); err == nil {
 			return t.UTC()
 		}
@@ -255,7 +263,7 @@ func arbeitnow(b []byte) ([]job.Job, error) {
 			Where: job.Line(x.Location, 60), Text: job.Text(x.Description), Posted: time.Unix(x.Created, 0).UTC(),
 		}
 		if len(j.Places) == 0 {
-			j.Places = []string{job.Europe} // a town, on a European site
+			j.Places = []string{"Germany"} // a small town, or "Homeoffice": nearly all of theirs are there
 		}
 		out = add(out, j, "Arbeitnow", x.URL, "arbeitnow.com")
 	}
@@ -317,6 +325,135 @@ func wwr(b []byte) ([]job.Job, error) {
 			Title: title, Company: company, Remote: true, Type: x.Type, Places: places,
 			Text: job.Text(x.Description), Posted: day(x.Date), Until: day(x.Until),
 		}, "We Work Remotely", x.GUID, "weworkremotely.com")
+	}
+	return out, nil
+}
+
+func workingNomads(b []byte) ([]job.Job, error) {
+	var in []struct {
+		URL, Title, Description, Location string
+		Company                           string `json:"company_name"`
+		Date                              string `json:"pub_date"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return nil, err
+	}
+	var out []job.Job
+	for _, x := range in {
+		out = add(out, job.Job{
+			Title: x.Title, Company: x.Company, Remote: true, Places: job.Places(x.Location), Text: job.Text(x.Description), Posted: day(x.Date),
+		}, "Working Nomads", x.URL, "workingnomads.com")
+	}
+	return out, nil
+}
+
+func swissDev(b []byte) ([]job.Job, error) {
+	var in struct {
+		Jobs []struct {
+			Title       string `xml:"title"`
+			URL         string `xml:"url"`
+			City        string `xml:"city"`
+			Company     string `xml:"company"`
+			Salary      string `xml:"salary"`
+			Description string `xml:"description"`
+			Type        string `xml:"jobtype"`
+			Date        string `xml:"pubdate"`
+		} `xml:"job"`
+	}
+	if err := xml.Unmarshal(b, &in); err != nil {
+		return nil, err
+	}
+	var out []job.Job
+	for _, x := range in.Jobs {
+		where := "Switzerland"
+		if x.City != "" {
+			where = x.City + ", " + where
+		}
+		out = add(out, job.Job{
+			Title: x.Title, Company: x.Company, Remote: remote(x.Title, x.City), Type: x.Type, Places: []string{"Switzerland"}, Where: where,
+			Salary: job.ParsePay(strings.ReplaceAll(x.Salary, "'", "")), Text: job.Text(x.Description), Posted: day(x.Date),
+		}, "SwissDevJobs", x.URL, "swissdevjobs.ch")
+	}
+	return out, nil
+}
+
+// The month's thread first, then what was written in it.
+var hackerNewsFeed = feed{
+	source: "Hacker News", url: "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=6", every: 6 * time.Hour,
+	parse: hackerNews, follow: func(b []byte) string {
+		var in struct {
+			Hits []struct {
+				ID    string `json:"objectID"`
+				Title string `json:"title"`
+			}
+		}
+		if json.Unmarshal(b, &in) != nil {
+			return ""
+		}
+		for _, x := range in.Hits {
+			if strings.HasPrefix(x.Title, "Ask HN: Who is hiring?") {
+				return "https://hn.algolia.com/api/v1/search_by_date?hitsPerPage=1000&tags=comment,story_" + url.PathEscape(x.ID)
+			}
+		}
+		return ""
+	},
+}
+
+// hackerNews reads the month's "Who is hiring?", where the companies' own people
+// write "Company | Job | Place | REMOTE" and then a text.
+func hackerNews(b []byte) ([]job.Job, error) {
+	var in struct {
+		Hits []struct {
+			ID      string `json:"objectID"`
+			Text    string `json:"comment_text"`
+			Thread  string `json:"story_title"`
+			Story   int64  `json:"story_id"`
+			Parent  int64  `json:"parent_id"`
+			Created int64  `json:"created_at_i"`
+		}
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return nil, err
+	}
+	var out []job.Job
+	for _, x := range in.Hits {
+		if x.Story != x.Parent || !strings.HasPrefix(x.Thread, "Ask HN: Who is hiring?") {
+			continue
+		}
+		text := job.Text(strings.ReplaceAll(x.Text, "<p>", "\n"))
+		first, _, _ := strings.Cut(text, "\n")
+		parts := strings.Split(first, "|")
+		title := slices.IndexFunc(parts, job.IT)
+		if len(parts) < 3 || title < 1 {
+			continue // written another way: the job can't be told
+		}
+		var rest []string
+		pay := job.Salary{}
+		for i, p := range parts[1:] {
+			if i+1 == title || strings.Contains(p, "http") {
+				continue
+			}
+			if s := job.ParsePay(p); s.Max > 0 {
+				pay = s
+			} else {
+				rest = append(rest, p)
+			}
+		}
+		about := strings.Join(rest, " | ")
+		if strings.Contains(about, "[") {
+			continue // a template that nobody filled in
+		}
+		j := job.Job{
+			Title: parts[title], Company: parts[0], Remote: remote(about), Places: job.Places(about), Type: about, Salary: pay,
+			Text: text, Posted: time.Unix(x.Created, 0).UTC(),
+		}
+		if len(j.Places) == 0 && len(rest) > 0 {
+			j.Where = job.Line(about, 60)
+			if !j.Remote {
+				j.Places = []string{j.Where} // a town that isn't known
+			}
+		}
+		out = add(out, j, "Hacker News", "https://news.ycombinator.com/item?id="+x.ID, "ycombinator.com")
 	}
 	return out, nil
 }

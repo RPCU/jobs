@@ -21,11 +21,16 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
   Only `discord.com` is ever called with one (`bot.Hook`).
 - People only get their own bots; admins also those of the team (`Bot.May`). New
   routes go through `private`, and in `TestSignInRequired`.
-- What a job doesn't say never leaves it out of a filter.
+- What a job doesn't say never leaves it out of a filter, except remote: a job is
+  only `Remote` if it says so.
+- `Job.Key` tells whether two are the same job; the ID also has office or remote.
+  `Told` has keys.
+- Before adding a company, look at its feed: some names belong to another company,
+  or only have the tool's DEMO jobs. Only IT jobs are kept (`job.IT`).
 - A job is posted once per bot: `Told` is saved with the round. Bots wait until
   every due source was read (`Settled`).
 - Texts from the sites are plain text (`job.Text`), shown with `textContent`, and
-  links must be on the site's own domain (`link`). Discord posts tag nobody.
+  links must be on the site's own domain (`link`), except a company's. Discord posts tag nobody.
 - `card.go` answers chat apps that preview a link, without sign-in: only the same
   few words for everyone.
 - One replica: the data is a file, and two bots would post twice. During an
