@@ -60,7 +60,7 @@ func (j *Job) Finish() {
 		j.ID += "-office"
 	}
 	// A "Staff Engineer" is often filed under senior.
-	j.Level = cmp.Or(level(j.Title), j.Level)
+	j.Level = cmp.Or(level(j.Title), j.Level, asked(j.Text)) // before the text is cut
 	j.Type = kind(j.Type)
 	if j.Type == "" && (Has(Norm(j.Title), "intern") || Has(Norm(j.Title), "internship")) {
 		j.Type = "internship"
@@ -212,7 +212,8 @@ func IT(title string) bool {
 func level(title string) string {
 	t := Norm(title)
 	switch {
-	case hasAny(t, "junior", "jr", "graduate", "entry level", "intern", "internship", "trainee", "werkstudent"):
+	case hasAny(t, "junior", "jr", "graduate", "entry level", "intern", "internship", "trainee", "werkstudent", "working student", "apprentice",
+		"stage", "stagiaire", "alternance", "alternant", "alternante", "apprenti", "débutant", "new grad"):
 		return "junior"
 	case hasAny(t, "lead", "staff", "principal", "head", "director", "manager", "chief", "vp"):
 		return "lead"
@@ -222,6 +223,33 @@ func level(title string) string {
 		return "mid"
 	}
 	return ""
+}
+
+var (
+	years = regexp.MustCompile(`(?i)\b(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|—|to|à|ou|or|bis)\s*\d{1,2}\s*\+?)?\s*(?:years?|yrs?|ans|années?|jahren?)\b`)
+	past  = regexp.MustCompile(`(?i)experien|expérien|erfahrung|hands.on|track record`)
+)
+
+// asked is the level that goes with the years of experience a text asks for. Of
+// several, the most counts: "5 years, 2 of them with Kubernetes".
+func asked(text string) string {
+	most := -1
+	for _, m := range years.FindAllStringSubmatchIndex(text, -1) {
+		n, err := strconv.Atoi(text[m[2]:m[3]])
+		near := text[max(0, m[0]-60):min(len(text), m[1]+70)]
+		if err == nil && n <= 15 && past.MatchString(near) { // more is the company's age
+			most = max(most, n)
+		}
+	}
+	switch {
+	case most < 0:
+		return ""
+	case most <= 2:
+		return "junior"
+	case most <= 4:
+		return "mid"
+	}
+	return "senior"
 }
 
 // Level reads what a source calls the levels. Several or none: not known.

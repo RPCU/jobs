@@ -56,6 +56,15 @@ type kept struct {
 	Next map[string]time.Time
 }
 
+// rules is how jobs are understood. After a change everything is read again, with
+// the jobs from before still there meanwhile.
+const rules = 2
+
+type header struct {
+	Rules int                  `json:"rules"`
+	Next  map[string]time.Time `json:"next"`
+}
+
 func store(path string, k kept) error {
 	f, err := os.OpenFile(path+".tmp", os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
@@ -63,7 +72,7 @@ func store(path string, k kept) error {
 	}
 	w := bufio.NewWriter(f)
 	e := json.NewEncoder(w)
-	err = e.Encode(k.Next)
+	err = e.Encode(header{rules, k.Next})
 	for _, j := range k.Jobs {
 		if err == nil {
 			err = e.Encode(j)
@@ -83,17 +92,12 @@ func load(path string) (kept, error) {
 	}
 	defer f.Close()
 	d := json.NewDecoder(bufio.NewReader(f))
-	var next map[string]json.RawMessage
-	if err := d.Decode(&next); err != nil {
+	var h header
+	if err := d.Decode(&h); err != nil {
 		return k, err
 	}
-	k.Next = map[string]time.Time{}
-	for u, raw := range next {
-		var t time.Time
-		if err := json.Unmarshal(raw, &t); err != nil {
-			return k, err // the file of an older version
-		}
-		k.Next[u] = t
+	if k.Next = h.Next; h.Rules != rules || h.Next == nil {
+		k.Next = map[string]time.Time{}
 	}
 	for {
 		var j job.Job

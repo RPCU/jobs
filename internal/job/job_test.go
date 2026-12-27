@@ -128,23 +128,24 @@ func TestMatch(t *testing.T) {
 		filter func(*Filter)
 		want   bool
 	}{
-		"another trade":      {func(j *Job) { j.Title = "Accountant" }, nil, false},
-		"left out":           {func(j *Job) { j.Title = "DevOps Sales" }, nil, false},
-		"office":             {func(j *Job) { j.Remote = false }, nil, false},
-		"office is fine":     {func(j *Job) { j.Remote = false }, func(f *Filter) { f.Remote = false }, true},
-		"America":            {func(j *Job) { j.Places = []string{"United States"} }, nil, false},
-		"America is fine":    {func(j *Job) { j.Places = []string{"United States"} }, func(f *Filter) { f.Places = nil }, true},
-		"place not said":     {func(j *Job) { j.Places = nil }, nil, true},
-		"no skill":           {func(j *Job) { j.Text = "Excel" }, nil, false},
-		"no text":            {func(j *Job) { j.Text = "" }, nil, true},
-		"other level":        {nil, func(f *Filter) { f.Levels = []string{"junior"} }, false},
-		"level not said":     {func(j *Job) { j.Title = "DevOps Engineer" }, func(f *Filter) { f.Levels = []string{"junior"} }, true},
-		"pays too little":    {func(j *Job) { j.Salary = Salary{40000, 50000, "USD"} }, func(f *Filter) { f.Salary = 50000 }, false},
-		"pays enough":        {func(j *Job) { j.Salary = Salary{40000, 60000, "USD"} }, func(f *Filter) { f.Salary = 50000 }, true},
-		"pay not said":       {nil, func(f *Filter) { f.Salary = 50000 }, true},
-		"pay has to be said": {nil, func(f *Filter) { f.Paid = true }, false},
-		"far away hours":     {func(j *Job) { j.Zones = []float64{0, 1, 2} }, func(f *Filter) { f.Zone = "Asia/Tokyo" }, false},
-		"same hours":         {func(j *Job) { j.Zones = []float64{0, 1, 2} }, func(f *Filter) { f.Zone = "Europe/Paris" }, true},
+		"another trade":         {func(j *Job) { j.Title = "Accountant" }, nil, false},
+		"left out":              {func(j *Job) { j.Title = "DevOps Sales" }, nil, false},
+		"office":                {func(j *Job) { j.Remote = false }, nil, false},
+		"office is fine":        {func(j *Job) { j.Remote = false }, func(f *Filter) { f.Remote = false }, true},
+		"America":               {func(j *Job) { j.Places = []string{"United States"} }, nil, false},
+		"America is fine":       {func(j *Job) { j.Places = []string{"United States"} }, func(f *Filter) { f.Places = nil }, true},
+		"place not said":        {func(j *Job) { j.Places = nil }, nil, true},
+		"no skill":              {func(j *Job) { j.Text = "Excel" }, nil, false},
+		"no text":               {func(j *Job) { j.Text = "" }, nil, true},
+		"other level":           {nil, func(f *Filter) { f.Levels = []string{"junior"} }, false},
+		"level not said":        {func(j *Job) { j.Title = "DevOps Engineer" }, func(f *Filter) { f.Levels = []string{"senior"} }, true},
+		"not said to be junior": {func(j *Job) { j.Title = "DevOps Engineer" }, func(f *Filter) { f.Levels = []string{"junior"} }, false},
+		"pays too little":       {func(j *Job) { j.Salary = Salary{40000, 50000, "USD"} }, func(f *Filter) { f.Salary = 50000 }, false},
+		"pays enough":           {func(j *Job) { j.Salary = Salary{40000, 60000, "USD"} }, func(f *Filter) { f.Salary = 50000 }, true},
+		"pay not said":          {nil, func(f *Filter) { f.Salary = 50000 }, true},
+		"pay has to be said":    {nil, func(f *Filter) { f.Paid = true }, false},
+		"far away hours":        {func(j *Job) { j.Zones = []float64{0, 1, 2} }, func(f *Filter) { f.Zone = "Asia/Tokyo" }, false},
+		"same hours":            {func(j *Job) { j.Zones = []float64{0, 1, 2} }, func(f *Filter) { f.Zone = "Europe/Paris" }, true},
 	} {
 		f := Default()
 		if c.filter != nil {
@@ -174,6 +175,22 @@ func TestSameJobOnTwoSites(t *testing.T) {
 	}
 	if again := Merge(m, b); len(again.Links) != 2 || len(again.Places) != 2 {
 		t.Errorf("%+v", again)
+	}
+}
+
+func TestAsked(t *testing.T) {
+	for text, want := range map[string]string{
+		"5+ years of experience in software": "senior", "0–2 years of experience in support": "junior", "Tu as entre 0 et 2 ans d'expérience": "junior",
+		"mind. 5 Jahre Erfahrung mit Python": "senior", "4–7 years of experience": "mid", "3 ans d'expérience minimum": "mid",
+		"5 years of experience, with 2 years of experience in Go": "senior", "We were founded 10 years ago": "", "25 years of experience in banking": "", "": "",
+	} {
+		if got := asked(text); got != want {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+	j := Job{Title: "SRE", Company: "A", Text: strings.Repeat("a ", maxText) + "7 years of experience"}
+	if j.Finish(); j.Level != "senior" {
+		t.Error("the years are after the cut")
 	}
 }
 

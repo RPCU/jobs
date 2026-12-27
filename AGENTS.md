@@ -22,7 +22,9 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
 - People only get their own bots; admins also those of the team (`Bot.May`). New
   routes go through `private`, and in `TestSignInRequired`.
 - What a job doesn't say never leaves it out of a filter, except remote: a job is
-  only `Remote` if it says so.
+  only `Remote` if it says so, and "junior" alone wants jobs that say it.
+- `rules` in `board.go`: raise it when what is read from an offer changes. The
+  jobs stay, and everything is read again.
 - `Job.Key` tells whether two are the same job; the ID also has office or remote.
   `Told` has keys.
 - Before adding a company, look at its feed: some names belong to another company,

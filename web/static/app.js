@@ -101,7 +101,7 @@ function draw() {
   const { bots } = state, on = bots.filter((b) => b.on && b.linked)
   $('hero').dataset.state = bots.some((b) => b.problem) ? 'bad' : on.length ? 'good' : 'loading'
   $('headline').textContent = on.length ? `${plural(on.length, 'bot')} looking for jobs` : bots.length ? 'Give your bot a Discord channel' : 'Make your first bot'
-  $('subline').textContent = state.reading ? `Reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 25), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and ${state.companies} companies, and posts the ones you want on Discord.`
+  $('subline').textContent = state.reading ? `${plural(state.jobs, 'job')} so far. Still reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 25), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and ${state.companies} companies, and posts the ones you want on Discord.`
   $('bots').replaceChildren(...bots.map(row))
   $('sites').replaceChildren(`Jobs from the career pages of ${state.companies} companies, `, ...state.sites.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : '']), '.')
   if (!bots.some((b) => b.id === open)) open = bots[0]?.id || ''
@@ -117,7 +117,7 @@ function row(b) {
       el('p', { class: 'sub' }, [b.linked ? `Posts through “${b.channel || 'webhook'}”, ${b.daily ? 'every morning' : 'as they come'}` : '', b.posted ? `${plural(b.posted, 'job')} posted` : '', b.team ? 'RPCU team' : ''].filter(Boolean).join(' · ')),
       b.problem && el('p', { class: 'why' }, b.problem)),
     el('div', { class: 'act' },
-      el('button', { class: 'btn', type: 'button', onclick: () => show(b.id) }, `See ${plural(b.found, 'job')}`),
+      el('button', { class: 'btn', type: 'button', onclick: () => show(b.id) }, b.found || !state.reading ? `See ${plural(b.found, 'job')}` : 'Still looking…'),
       b.linked ? el('button', { class: 'btn quiet', type: 'button', onclick: (e) => post(b, e.currentTarget) }, 'Post now') : el('button', { class: 'btn primary', type: 'button', onclick: () => edit(b, true) }, 'Add Discord'),
       iconBtn('edit', `Edit ${b.name}`, () => edit(b)),
       iconBtn('trash', `Delete ${b.name}`, () => confirm(`Delete ${b.name}?`, 'What it posted stays on Discord.', 'Delete', () => change(`/api/bots/${b.id}`, 'DELETE', undefined, 'Bot deleted')), 'delete')))
@@ -249,7 +249,7 @@ function edit(b, discord, preset) {
     try {
       const { total, jobs } = await api('/api/preview', 'POST', filter())
       if (mine !== turn) return
-      out.replaceChildren(el('b', {}, total ? `${plural(total, 'job')} right now` : 'No job right now'),
+      out.replaceChildren(el('b', {}, total ? `${plural(total, 'job')} right now` : state.reading ? 'No job yet, still reading the job sites' : 'No job right now'),
         el('small', {}, total ? jobs.map((j) => [j.title, j.company].filter(Boolean).join(', ')).join(' · ') : 'More are looked for once the bot is saved.'))
     } catch (e) { if (mine === turn) out.replaceChildren(el('b', {}, e.message)) }
   }
@@ -276,7 +276,7 @@ function edit(b, discord, preset) {
     group('Skills', skills.node, 'Looked for in the whole job offer.'),
     field('How many of these skills at least', i.min),
     group('Not in the title', without.node),
-    group('Level', el('div', { class: 'checks' }, levels), 'None ticked: all. Jobs that don’t say theirs are kept.'),
+    group('Level', el('div', { class: 'checks' }, levels), 'None ticked: all. Taken from the title, or the years of experience asked for (junior: up to 2, mid: 3 or 4). Jobs that say neither are kept, unless only Junior is ticked.'),
     group('Contract', el('div', { class: 'checks' }, types)),
     el('fieldset', {}, field('Lowest salary, in euros a year', i.salary, 'Other currencies are converted roughly.'), el('label', { class: 'check' }, i.paid, 'Leave out jobs that don’t say their salary')),
     field('Your time zone', i.zone, 'Leaves out jobs that ask for other hours. For example Europe/Paris or Asia/Tokyo.'),

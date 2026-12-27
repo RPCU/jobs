@@ -2,9 +2,11 @@ package source
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -233,5 +235,26 @@ func TestReading(t *testing.T) {
 	now = now.Add(keep)
 	if len(b.Jobs()) != 0 {
 		t.Error("old jobs stay")
+	}
+}
+
+func TestKept(t *testing.T) {
+	path := t.TempDir() + "/found.json"
+	j := job.Job{Title: "SRE", Company: "Acme", Posted: time.Now().UTC().Truncate(time.Second)}
+	j.Finish()
+	k := kept{map[string]job.Job{j.ID: j}, map[string]time.Time{"https://a.test": time.Now()}}
+	if err := store(path, k); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := load(path); err != nil || got.Jobs[j.ID].Title != "SRE" || len(got.Next) != 1 {
+		t.Fatal(got, err)
+	}
+	// As the version before wrote it: the jobs stay, all is read again.
+	raw, _ := json.Marshal(j)
+	if err := os.WriteFile(path, []byte(`{"https://a.test":"2026-12-27T20:00:00Z"}`+"\n"+string(raw)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := load(path); err != nil || len(got.Jobs) != 1 || got.Next == nil || len(got.Next) != 0 {
+		t.Fatal(got, err)
 	}
 }

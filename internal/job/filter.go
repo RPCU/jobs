@@ -187,6 +187,10 @@ func (f Filter) Match(j Job, now time.Time) ([]string, bool) {
 	if len(f.Places) > 0 && len(j.Places) > 0 && !slices.ContainsFunc(f.Places, func(p string) bool { return open(j.Places, p) }) {
 		return nil, false
 	}
+	// Jobs that don't say their level are rarely for beginners.
+	if len(f.Levels) == 1 && f.Levels[0] == "junior" && j.Level == "" {
+		return nil, false
+	}
 	if (len(f.Levels) > 0 && j.Level != "" && !slices.Contains(f.Levels, j.Level)) ||
 		(len(f.Types) > 0 && j.Type != "" && !slices.Contains(f.Types, j.Type)) {
 		return nil, false
