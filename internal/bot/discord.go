@@ -1,0 +1,319 @@
+package bot
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/RPCU/jobs/internal/job"
+)
+
+// Only Discord's own addresses: the app calls what is typed here.
+var hook = regexp.MustCompile(`^https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/(\d{15,22}/[A-Za-z0-9_-]{50,100})/?$`)
+
+// Hook checks a webhook's address and returns it in its shortest form.
+func Hook(address string) (string, error) {
+	m := hook.FindStringSubmatch(strings.TrimSpace(address))
+	if m == nil {
+		return "", errors.New("That is not a Discord webhook address.")
+	}
+	return "https://discord.com/api/webhooks/" + m[1], nil
+}
+
+type embed struct {
+	Title       string  `json:"title"`
+	URL         string  `json:"url,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Color       int     `json:"color"`
+	Footer      *footer `json:"footer,omitempty"`
+	Time        string  `json:"timestamp,omitempty"`
+}
+
+type footer struct {
+	Text string `json:"text"`
+}
+
+type payload struct {
+	Username string  `json:"username"`
+	Avatar   string  `json:"avatar_url,omitempty"`
+	Content  string  `json:"content,omitempty"`
+	Embeds   []embed `json:"embeds"`
+	Mentions struct {
+		Parse []string `json:"parse"` // tags nobody, whatever a job says
+	} `json:"allowed_mentions"`
+}
+
+const (
+	blue    = 0x42B0E5
+	perPost = 10 // Discord's limit
+)
+
+var escaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "'", "|", `\|`, "<", `\<`, "[", `\[`, "]", `\]`, "#", `\#`, "@", "@\u200b")
+
+func money(n int) string {
+	if n < 10_000 {
+		return strconv.Itoa(n)
+	}
+	return strconv.Itoa((n+500)/1000) + "k"
+}
+
+// Pay says a salary in a few characters.
+func Pay(s job.Salary) string {
+	if s.Max == 0 {
+		return ""
+	}
+	if s.Min == s.Max {
+		return money(s.Max) + " " + s.Currency + " a year"
+	}
+	return money(s.Min) + "–" + money(s.Max) + " " + s.Currency + " a year"
+}
+
+func cut(s string, limit int) string {
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit-1]) + "…"
+	}
+	return s
+}
+
+func (h Hit) embed() embed {
+	first := []string{}
+	if h.Company != "" {
+		first = append(first, "**"+escaper.Replace(h.Company)+"**")
+	}
+	first = append(first, "📍 "+escaper.Replace(h.Where))
+	if !h.Remote {
+		first[len(first)-1] += " (not remote)"
+	}
+	lines := []string{strings.Join(first, " · ")}
+	about := []string{}
+	if p := Pay(h.Salary); p != "" {
+		about = append(about, "💰 "+p)
+	}
+	for _, v := range []string{h.Level, h.Type} {
+		if v != "" {
+			about = append(about, strings.ToUpper(v[:1])+v[1:])
+		}
+	}
+	if len(about) > 0 {
+		lines = append(lines, strings.Join(about, " · "))
+	}
+	if len(h.Skills) > 0 {
+		lines = append(lines, "`"+strings.Join(h.Skills[:min(len(h.Skills), 8)], "` `")+"`")
+	}
+	var names []string
+	for _, l := range h.Links {
+		names = append(names, l.Source)
+	}
+	return embed{
+		// Ten of them have to stay under Discord's 6000 characters.
+		Title: cut(escaper.Replace(h.Title), 150), URL: h.Links[0].URL, Description: cut(strings.Join(lines, "\n"), 340), Color: blue,
+		Footer: &footer{"via " + strings.Join(names, ", ")}, Time: h.Posted.Format(time.RFC3339),
+	}
+}
+
+// Discord refuses these in a name.
+var refused = regexp.MustCompile(`(?i)discord|clyde|^(everyone|here)$`)
+
+func (b Bot) message(content string, hits []Hit) payload {
+	p := payload{Username: b.Name, Content: content, Embeds: []embed{}}
+	if refused.MatchString(p.Username) {
+		p.Username = "RPCU Jobs"
+	}
+	p.Avatar = "https://raw.githubusercontent.com/RPCU/jobs/main/web/static/app-icon.png"
+	p.Mentions.Parse = []string{}
+	for _, h := range hits {
+		p.Embeds = append(p.Embeds, h.embed())
+	}
+	return p
+}
+
+// Board is where the jobs are.
+type Board interface {
+	Jobs() []job.Job
+	Settled() bool
+}
+
+// Poster runs the bots.
+type Poster struct {
+	Store  *Store
+	Board  Board
+	Log    *slog.Logger
+	Public string         // the page's address
+	Zone   *time.Location // of the daily ones
+
+	mu     sync.Mutex // one round at a time: no job is posted twice
+	client *http.Client
+}
+
+// NewPoster prepares it.
+func NewPoster(s *Store, b Board, log *slog.Logger, public string, zone *time.Location) *Poster {
+	return &Poster{Store: s, Board: b, Log: log, Public: public, Zone: zone, client: &http.Client{
+		Timeout:       15 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+// Run posts what the bots find until ctx ends.
+func (p *Poster) Run(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			p.Round(ctx, time.Now())
+		}
+	}
+}
+
+// Round lets every bot whose time it is post.
+func (p *Poster) Round(ctx context.Context, now time.Time) {
+	if !p.Board.Settled() {
+		return
+	}
+	for _, b := range p.Store.Read().Bots {
+		if ctx.Err() != nil {
+			return
+		}
+		if b.ready(now, p.Zone) {
+			if _, err := p.post(ctx, b.ID, now); err != nil {
+				p.Log.Warn("post to Discord", "bot", b.ID, "error", err)
+			}
+		}
+	}
+}
+
+// Now makes one bot post without waiting for its time.
+func (p *Poster) Now(ctx context.Context, w Who, id string) (int, error) {
+	b, err := p.Store.Read().Get(w, id)
+	switch {
+	case err != nil:
+		return 0, err
+	case b.Webhook == "":
+		return 0, errors.New("Give the bot a Discord channel first.")
+	case !p.Board.Settled():
+		return 0, errors.New("Still reading the job sites. Try again in a few minutes.")
+	}
+	return p.post(ctx, id, time.Now())
+}
+
+func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var b Bot
+	for _, x := range p.Store.Read().Bots { // as it is now
+		if x.ID == id {
+			b = x
+		}
+	}
+	if b.Webhook == "" {
+		return 0, ErrNotFound
+	}
+	news, more, told := b.news(p.Board.Jobs(), now)
+	// What was started is finished even if the app stops: a post that is out has
+	// to be remembered.
+	ctx = context.WithoutCancel(ctx)
+	var failed error
+	posted := 0
+	parts := slices.Collect(slices.Chunk(news, perPost))
+	for i, part := range parts {
+		content := ""
+		if i == 0 && b.Last.IsZero() {
+			content = "👋 I look for new jobs from now on. Here are a few recent ones."
+		}
+		if i == len(parts)-1 && more > 0 {
+			content = strings.TrimSpace(content + fmt.Sprintf("\n%d more on <%s/#%s>", more, p.Public, b.ID))
+		}
+		if failed = p.call(ctx, http.MethodPost, b.Webhook+"?wait=true", b.message(content, part), nil); failed != nil {
+			// The rest comes next time.
+			told = nil
+			for _, h := range slices.Concat(parts[:i]...) {
+				told = append(told, h.ID)
+			}
+			break
+		}
+		posted += len(part)
+	}
+	err := p.Store.Update(func(d *Data) error {
+		for i := range d.Bots {
+			x := &d.Bots[i]
+			if x.ID != id || x.Webhook != b.Webhook {
+				continue
+			}
+			last := x.Last
+			x.tell(told, posted, now)
+			if failed != nil {
+				x.Last, x.Problem, x.Retry = last, failed.Error(), now.Add(15*time.Minute)
+				if errors.Is(failed, errGone) {
+					x.On = false
+				}
+			}
+		}
+		return nil
+	})
+	if posted > 0 {
+		p.Log.Info("posted jobs", "bot", id, "jobs", posted)
+	}
+	return posted, errors.Join(failed, err)
+}
+
+// Name asks Discord what a webhook is called, which also shows that it works.
+func (p *Poster) Name(ctx context.Context, webhook string) (string, error) {
+	var out struct {
+		Name string `json:"name"`
+	}
+	err := p.call(ctx, http.MethodGet, webhook, nil, &out)
+	return job.Line(out.Name, 60), err
+}
+
+// errGone means Discord no longer has the webhook.
+var errGone = errors.New("Discord no longer has that webhook. Give the bot a new one.")
+
+// call never puts the address in an error: it is a secret.
+func (p *Poster) call(ctx context.Context, method, address string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, address, body)
+	if err != nil {
+		return errors.New("could not prepare the call to Discord")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := p.client.Do(req)
+	if err != nil {
+		var u *url.Error
+		if errors.As(err, &u) {
+			err = u.Err
+		}
+		return fmt.Errorf("Discord did not answer: %w", err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	switch {
+	case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusUnauthorized:
+		return errGone
+	case res.StatusCode >= 300:
+		return errors.New("Discord answered " + res.Status + ".")
+	case err != nil || out == nil:
+		return err
+	}
+	return json.Unmarshal(b, out)
+}

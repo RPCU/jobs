@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>RPCU Jobs</title>
+    <link rel="icon" href="/static/favicon.png">
+    <link rel="apple-touch-icon" href="/static/app-icon.png">
+    <link rel="stylesheet" href="/static/app.css">
+    <script src="/static/theme.js"></script>
+    <script src="/static/app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="top">
+      <a class="brand" href="/"><img src="/static/logo.png" alt="" width="32" height="32"><span>RPCU <b>Jobs</b></span></a>
+      <span class="demo" id="demo" hidden>Demo data</span>
+      <span class="who" id="who"></span>
+      <button class="icon-btn" id="theme" type="button" aria-label="Switch between light and dark"></button>
+      <form method="post" action="/auth/logout"><button class="btn quiet" type="submit">Sign out</button></form>
+    </header>
+
+    <main class="page">
+      <section class="hero" id="hero" data-state="loading" aria-live="polite">
+        <div class="hero-text"><h1 id="headline">Reading the bots…</h1><p id="subline">&nbsp;</p></div>
+        <div class="hero-act">
+          <button class="btn primary" id="add" type="button">New bot</button>
+        </div>
+      </section>
+      <div class="messages" id="bots"></div>
+      <section id="found" hidden>
+        <div class="found-head"><h2 class="section" id="found-title"></h2><input id="search" type="search" placeholder="Search these jobs" aria-label="Search these jobs"></div>
+        <div class="jobs" id="jobs"></div>
+        <p class="sub" id="more" hidden></p>
+      </section>
+      <p class="sites" id="sites"></p>
+    </main>
+
+    <dialog class="drawer" id="drawer" aria-labelledby="drawer-title"></dialog>
+    <dialog class="modal" id="confirm" aria-labelledby="confirm-title"></dialog>
+    <div class="toasts" id="toasts" role="status"></div>
+    <noscript><p class="notice">This page needs JavaScript.</p></noscript>
+  </body>
+</html>

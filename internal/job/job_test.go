@@ -1,0 +1,177 @@
+package job
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHas(t *testing.T) {
+	for _, c := range []struct {
+		text, words string
+		want        bool
+	}{
+		{"Senior DevOps/SRE (m/f/d)", "sre", true},
+		{"Presre", "sre", false},
+		{"Site-Reliability Engineer", "site reliability", true},
+		{"We use CI/CD, Node.js and C++.", "ci cd", true},
+		{"We use CI/CD, Node.js and C++.", "node.js", true},
+		{"We use Kubernetes.", "kubernetes", true},
+		{"C++", "c", false},
+		{"anything", "  ", false},
+	} {
+		if Has(Norm(c.text), c.words) != c.want {
+			t.Errorf("%q in %q", c.words, c.text)
+		}
+	}
+}
+
+func TestPlaces(t *testing.T) {
+	for text, want := range map[string]string{
+		"Anywhere in the World": "Worldwide", "US Only": "United States", "EMEA": "Europe,Middle East,Africa", "Atlantis": "",
+		"Heidelberg, Baden-Württemberg, Deutschland":                              "Germany",
+		"USA, Canada, South Africa, Morocco, Europe, APAC, Latin America (LATAM)": "United States,Canada,Morocco,South Africa,Europe,Asia,Oceania,Latin America",
+		"🇵🇱 Poland and 🇬🇧 United Kingdom of Great Britain and Northern Ireland":   "Poland,United Kingdom",
+	} {
+		if got := strings.Join(Places(text), ","); got != want {
+			t.Errorf("%s: %s", text, got)
+		}
+	}
+	for _, c := range countries {
+		if got := Places(c.name); !slices.Contains(got, c.name) {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+func TestOpen(t *testing.T) {
+	for _, c := range []struct {
+		job, want string
+		ok        bool
+	}{
+		{"Germany", Europe, true},
+		{"Germany", "France", false},
+		{Europe, "France", true},
+		{EU, "France", true},
+		{EU, "Switzerland", false},
+		{Europe, "Switzerland", true},
+		{EU, Europe, true},
+		{World, Europe, false},
+		{World, World, true},
+		{"France", World, false},
+		{"United States", Europe, false},
+		{Asia, "Japan", true},
+		{"Japan", Asia, true},
+	} {
+		if open([]string{c.job}, c.want) != c.ok {
+			t.Errorf("a job in %s for %s", c.job, c.want)
+		}
+	}
+}
+
+func TestPay(t *testing.T) {
+	for text, want := range map[string]Salary{
+		"$75k - $95k": {75000, 95000, "USD"}, "$35,3k- $52k": {35300, 52000, "USD"}, "$50-$75 /hour": {88000, 132000, "USD"},
+		"$3.5k–$5k/month": {42000, 60000, "USD"}, "€85.000 - €100.000": {85000, 100000, "EUR"}, "£70,000": {70000, 70000, "GBP"},
+		"$80 - 120k": {80000, 120000, "USD"}, "competitive": {}, "": {}, "$1": {},
+	} {
+		if got := ParsePay(text); got != want {
+			t.Errorf("%s: %+v", text, got)
+		}
+	}
+}
+
+func TestText(t *testing.T) {
+	got := Text("<p>We&nbsp;run <b>Kubernetes</b></p><script>alert(1)</script><ul><li>Go</li><li>A &lt;b&gt;</li></ul>")
+	if got != "We run Kubernetes\n• Go\n• A <b>" {
+		t.Errorf("%q", got)
+	}
+}
+
+func offer(change func(*Job)) Job {
+	j := Job{
+		Title: "Senior DevOps Engineer (m/f/d)", Company: "Acme", Remote: true, Places: []string{"Germany"}, Text: "Kubernetes and Terraform.",
+		Links: []Link{{"A", "https://a.test/1"}},
+	}
+	change(&j)
+	j.Finish()
+	return j
+}
+
+func TestMatch(t *testing.T) {
+	now := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	f := Default()
+	if err := f.Clean(); err != nil {
+		t.Fatal(err)
+	}
+	skills, ok := f.Match(offer(func(*Job) {}), now)
+	if !ok || strings.Join(skills, ",") != "kubernetes,terraform" {
+		t.Fatalf("%v %v", skills, ok)
+	}
+	for name, c := range map[string]struct {
+		job    func(*Job)
+		filter func(*Filter)
+		want   bool
+	}{
+		"another trade":      {func(j *Job) { j.Title = "Accountant" }, nil, false},
+		"left out":           {func(j *Job) { j.Title = "DevOps Sales" }, nil, false},
+		"office":             {func(j *Job) { j.Remote = false }, nil, false},
+		"office is fine":     {func(j *Job) { j.Remote = false }, func(f *Filter) { f.Remote = false }, true},
+		"America":            {func(j *Job) { j.Places = []string{"United States"} }, nil, false},
+		"America is fine":    {func(j *Job) { j.Places = []string{"United States"} }, func(f *Filter) { f.Places = nil }, true},
+		"place not said":     {func(j *Job) { j.Places = nil }, nil, true},
+		"no skill":           {func(j *Job) { j.Text = "Excel" }, nil, false},
+		"no text":            {func(j *Job) { j.Text = "" }, nil, true},
+		"other level":        {nil, func(f *Filter) { f.Levels = []string{"junior"} }, false},
+		"level not said":     {func(j *Job) { j.Title = "DevOps Engineer" }, func(f *Filter) { f.Levels = []string{"junior"} }, true},
+		"pays too little":    {func(j *Job) { j.Salary = Salary{40000, 50000, "USD"} }, func(f *Filter) { f.Salary = 50000 }, false},
+		"pays enough":        {func(j *Job) { j.Salary = Salary{40000, 60000, "USD"} }, func(f *Filter) { f.Salary = 50000 }, true},
+		"pay not said":       {nil, func(f *Filter) { f.Salary = 50000 }, true},
+		"pay has to be said": {nil, func(f *Filter) { f.Paid = true }, false},
+		"far away hours":     {func(j *Job) { j.Zones = []float64{0, 1, 2} }, func(f *Filter) { f.Zone = "Asia/Tokyo" }, false},
+		"same hours":         {func(j *Job) { j.Zones = []float64{0, 1, 2} }, func(f *Filter) { f.Zone = "Europe/Paris" }, true},
+	} {
+		f := Default()
+		if c.filter != nil {
+			c.filter(&f)
+		}
+		if c.job == nil {
+			c.job = func(*Job) {}
+		}
+		if _, ok := f.Match(offer(c.job), now); ok != c.want {
+			t.Errorf("%s: %v", name, ok)
+		}
+	}
+}
+
+func TestSameJobOnTwoSites(t *testing.T) {
+	a := offer(func(*Job) {})
+	b := offer(func(j *Job) {
+		j.Title, j.Links, j.Places = "Senior DevOps Engineer", []Link{{"B", "https://b.test/1"}}, []string{"France"}
+		j.Salary = Salary{1, 2, "EUR"}
+	})
+	if a.ID != b.ID {
+		t.Fatal("two jobs")
+	}
+	m := Merge(a, b)
+	if len(m.Links) != 2 || strings.Join(m.Places, ",") != "Germany,France" || m.Salary.Max != 2 {
+		t.Errorf("%+v", m)
+	}
+	if again := Merge(m, b); len(again.Links) != 2 || len(again.Places) != 2 {
+		t.Errorf("%+v", again)
+	}
+}
+
+func TestClean(t *testing.T) {
+	for name, change := range map[string]func(*Filter){
+		"no title": func(f *Filter) { f.Titles = []string{" "} }, "a made-up place": func(f *Filter) { f.Places = []string{"Mars"} },
+		"too many skills asked": func(f *Filter) { f.MinSkills = 99 }, "time zone": func(f *Filter) { f.Zone = "../etc" },
+	} {
+		f := Default()
+		change(&f)
+		if f.Clean() == nil {
+			t.Error(name)
+		}
+	}
+}
