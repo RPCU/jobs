@@ -251,6 +251,10 @@ type view struct {
 }
 
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
+	left := 0
+	if !s.cfg.Demo {
+		left = s.board.Left()
+	}
 	now, jobs, me, list := time.Now(), s.board.Jobs(), who(r), []view{}
 	for _, b := range s.store.Read().Bots {
 		if b.May(me) {
@@ -261,7 +265,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{
-		"name": me.Name, "admin": me.Admin, "demo": s.cfg.Demo, "bots": list, "jobs": len(jobs), "reading": !s.cfg.Demo && !s.board.Settled(),
+		"name": me.Name, "admin": me.Admin, "demo": s.cfg.Demo, "bots": list, "jobs": len(jobs), "reading": left,
 		"sites": source.Sites, "sources": s.board.Sources(), "places": job.Choices(), "levels": job.Levels, "types": job.Types, "start": job.Default(),
 	})
 }

@@ -204,10 +204,12 @@ func (p *Poster) Now(ctx context.Context, w Who, id string) (int, error) {
 		return 0, err
 	case b.Webhook == "":
 		return 0, errors.New("Give the bot a Discord channel first.")
-	case !p.Board.Settled():
-		return 0, errors.New("Still reading the job sites. Try again in a few minutes.")
 	}
-	return p.post(ctx, id, time.Now())
+	n, err := p.post(ctx, id, time.Now())
+	if err == nil && n == 0 && !p.Board.Settled() {
+		err = errors.New("Nothing found yet: the job sites are still being read. The bot posts by itself in a few minutes.")
+	}
+	return n, err
 }
 
 func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error) {
@@ -222,7 +224,16 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 	if b.Webhook == "" {
 		return 0, ErrNotFound
 	}
+	// While the sites are being read, a click posts what is there. The rest isn't
+	// told then, and the bot's first round is still to come.
+	early := !p.Board.Settled()
 	news, more, told := b.news(p.Board.Jobs(), now)
+	if early {
+		more, told = 0, nil
+		for _, h := range news {
+			told = append(told, h.ID)
+		}
+	}
 	// What was started is finished even if the app stops: a post that is out has
 	// to be remembered.
 	ctx = context.WithoutCancel(ctx)
@@ -231,7 +242,7 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 	parts := slices.Collect(slices.Chunk(news, perPost))
 	for i, part := range parts {
 		content := ""
-		if i == 0 && b.Last.IsZero() {
+		if i == 0 && b.Posted == 0 {
 			content = "👋 I look for new jobs from now on. Here are a few recent ones."
 		}
 		if i == len(parts)-1 && more > 0 {
@@ -255,6 +266,9 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 			}
 			last := x.Last
 			x.tell(told, posted, now)
+			if early {
+				x.Last = last
+			}
 			if failed != nil {
 				x.Last, x.Problem, x.Retry = last, failed.Error(), now.Add(15*time.Minute)
 				if errors.Is(failed, errGone) {

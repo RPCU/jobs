@@ -106,6 +106,29 @@ func TestEachJobOnce(t *testing.T) {
 	}
 }
 
+func TestPostNowWhileReading(t *testing.T) {
+	b := &board{busy: true}
+	p, c := setup(t, b)
+	who, id, ctx := Who{Admin: true}, p.Store.Read().Bots[0].ID, context.Background()
+	if _, err := p.Now(ctx, who, id); err == nil || !strings.Contains(err.Error(), "still being read") {
+		t.Errorf("doesn't say why nothing came: %v", err)
+	}
+	for n := range 8 {
+		b.jobs = append(b.jobs, offer(n, time.Now().Add(-time.Duration(n)*time.Hour)))
+	}
+	if n, err := p.Now(ctx, who, id); n != 5 || err != nil {
+		t.Fatalf("%d, %v", n, err)
+	}
+	b.busy = false
+	p.Round(ctx, time.Now())
+	if len(c.posts) != 2 || len(c.posts[1].Embeds) != 3 || c.posts[1].Content != "" || p.Store.Read().Bots[0].Posted != 8 {
+		t.Errorf("%+v", c.posts)
+	}
+	if n, err := p.Now(ctx, who, id); n != 0 || err != nil {
+		t.Errorf("posted again: %d, %v", n, err)
+	}
+}
+
 func TestDiscordFails(t *testing.T) {
 	now := time.Now()
 	b := &board{jobs: []job.Job{offer(1, now)}}

@@ -145,8 +145,8 @@ func TestReading(t *testing.T) {
 		t.Errorf("%v %+v", calls, b.Sources())
 	}
 	b.save()
-	if again := Open(b.path, b.Log); len(again.Jobs()) != 1 {
-		t.Error("the jobs are lost")
+	if again := Open(b.path, b.Log); len(again.Jobs()) != 1 || !again.Settled() {
+		t.Error("starts over after a restart")
 	}
 	now = now.Add(keep)
 	if len(b.Jobs()) != 0 {

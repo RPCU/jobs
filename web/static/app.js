@@ -101,7 +101,7 @@ function draw() {
   const { bots } = state, on = bots.filter((b) => b.on && b.linked)
   $('hero').dataset.state = bots.some((b) => b.problem) ? 'bad' : on.length ? 'good' : 'loading'
   $('headline').textContent = on.length ? `${plural(on.length, 'bot')} looking for jobs` : bots.length ? 'Give your bot a Discord channel' : 'Make your first bot'
-  $('subline').textContent = state.reading ? 'Reading the job sites, which takes a few minutes. Bots post once it is done.' : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and posts the ones you want on Discord.`
+  $('subline').textContent = state.reading ? `Reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 18), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and posts the ones you want on Discord.`
   $('bots').replaceChildren(...bots.map(row))
   $('sites').replaceChildren('Jobs from ', ...state.sites.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : '']), '.')
   if (!bots.some((b) => b.id === open)) open = bots[0]?.id || ''
@@ -312,5 +312,6 @@ async function refresh() {
   }
 }
 document.addEventListener('visibilitychange', refresh)
+setInterval(() => { if (state?.reading) refresh() }, 10e3)
 setInterval(refresh, 60e3)
 refresh()

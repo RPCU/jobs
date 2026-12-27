@@ -46,6 +46,12 @@ type Board struct {
 	wake  chan struct{}
 }
 
+// kept is the file. Next is there so that a restart doesn't read it all again.
+type kept struct {
+	Jobs map[string]job.Job   `json:"jobs"`
+	Next map[string]time.Time `json:"next"`
+}
+
 // Status is how a source is doing.
 type Status struct {
 	Read    time.Time `json:"read"`
@@ -70,12 +76,15 @@ func Open(path string, log *slog.Logger) *Board {
 		return b
 	}
 	raw, err := os.ReadFile(path)
+	var k kept
 	if err == nil {
-		err = json.Unmarshal(raw, &b.jobs)
+		err = json.Unmarshal(raw, &k)
 	}
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Warn("read the jobs kept from before", "error", err)
-		b.jobs = map[string]job.Job{}
+	}
+	if err == nil && k.Jobs != nil && k.Next != nil {
+		b.jobs, b.next = k.Jobs, k.Next
 	}
 	return b
 }
@@ -147,6 +156,9 @@ func (b *Board) due() []feed {
 	return slices.DeleteFunc(list, func(f feed) bool { return now.Before(b.next[f.url]) })
 }
 
+// Left is how many addresses are still to be read.
+func (b *Board) Left() int { return len(b.due()) }
+
 // Settled tells whether everything that should be read was: until then more of
 // the same jobs may come.
 func (b *Board) Settled() bool { return len(b.due()) == 0 }
@@ -160,7 +172,9 @@ func (b *Board) Run(ctx context.Context) {
 		// Asked again after each: a bot may be gone, or new.
 		read := 0
 		for list := b.due(); len(list) > 0 && ctx.Err() == nil; list = b.due() {
-			read++
+			if read++; read%10 == 0 {
+				b.save() // the first time takes minutes
+			}
 			b.read(ctx, list[0])
 			select {
 			case <-ctx.Done():
@@ -211,6 +225,7 @@ func (b *Board) read(ctx context.Context, f feed) {
 		return
 	}
 	b.next[f.url] = now.Add(f.every)
+	maps.DeleteFunc(b.next, func(_ string, t time.Time) bool { return now.Sub(t) > keep }) // of bots that are gone
 	s.Read, s.Problem = now, ""
 }
 
@@ -252,7 +267,7 @@ func (b *Board) save() {
 	if !b.dirty || b.path == "" {
 		return
 	}
-	raw, err := json.Marshal(b.jobs)
+	raw, err := json.Marshal(kept{b.jobs, b.next})
 	if err == nil {
 		if err = os.WriteFile(b.path+".tmp", raw, 0o600); err == nil {
 			err = os.Rename(b.path+".tmp", b.path)
