@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/RPCU/jobs/internal/job"
@@ -225,27 +226,21 @@ func (b *Board) Left() int { return len(b.due()) }
 // the same jobs may come.
 func (b *Board) Settled() bool { return len(b.due()) == 0 }
 
-// Run reads the sources, one at a time, until ctx ends.
+// Run reads the sources until ctx ends: the job sites one at a time, and next to
+// them the companies' lists, which are on other servers.
 func (b *Board) Run(ctx context.Context) {
 	defer b.save()
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	for {
-		// Asked again after each: a bot may be gone, or new.
-		read := 0
-		for list := b.due(); len(list) > 0 && ctx.Err() == nil; list = b.due() {
-			if read++; read%10 == 0 {
-				b.save() // the first time takes minutes
-			}
-			b.read(ctx, list[0])
-			select {
-			case <-ctx.Done():
-			case <-time.After(b.wait(list)):
-			}
-		}
+		var pages atomic.Int64
+		var wg sync.WaitGroup
+		wg.Go(func() { b.lane(ctx, false, b.pause, &pages) })
+		wg.Go(func() { b.lane(ctx, true, b.pause/4, &pages) })
+		wg.Wait()
 		b.save()
-		if read > 0 {
-			b.Log.Info("read the job sites", "pages", read, "jobs", len(b.Jobs()))
+		if n := pages.Load(); n > 0 {
+			b.Log.Info("read the job sites", "pages", n, "jobs", len(b.Jobs()))
 		}
 		select {
 		case <-ctx.Done():
@@ -256,13 +251,22 @@ func (b *Board) Run(ctx context.Context) {
 	}
 }
 
-// wait is the pause before the next call: longer if it goes to the same small
-// site, short for the recruiting tools, which are made for this.
-func (b *Board) wait(list []feed) time.Duration {
-	if len(list) > 1 && strings.HasSuffix(list[1].source, " careers") {
-		return b.pause / 4
+func (b *Board) lane(ctx context.Context, companies bool, pause time.Duration, pages *atomic.Int64) {
+	for {
+		// Asked again after each: a bot may be gone, or new.
+		list := slices.DeleteFunc(b.due(), func(f feed) bool { return strings.HasSuffix(f.source, " careers") != companies })
+		if len(list) == 0 || ctx.Err() != nil {
+			return
+		}
+		if pages.Add(1)%10 == 0 {
+			b.save() // the first time takes minutes
+		}
+		b.read(ctx, list[0])
+		select {
+		case <-ctx.Done():
+		case <-time.After(pause):
+		}
 	}
-	return b.pause
 }
 
 func (b *Board) read(ctx context.Context, f feed) {

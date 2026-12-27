@@ -101,7 +101,7 @@ function draw() {
   const { bots } = state, on = bots.filter((b) => b.on && b.linked)
   $('hero').dataset.state = bots.some((b) => b.problem) ? 'bad' : on.length ? 'good' : 'loading'
   $('headline').textContent = on.length ? `${plural(on.length, 'bot')} looking for jobs` : bots.length ? 'Give your bot a Discord channel' : 'Make your first bot'
-  $('subline').textContent = state.reading ? `${plural(state.jobs, 'job')} so far. Still reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 25), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and ${state.companies} companies, and posts the ones you want on Discord.`
+  $('subline').textContent = state.reading ? `${plural(state.jobs, 'job')} so far. Still reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 30), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and ${state.companies} companies, and posts the ones you want on Discord.`
   $('bots').replaceChildren(...bots.map(row))
   $('sites').replaceChildren(`Jobs from the career pages of ${state.companies} companies, `, ...state.sites.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : '']), '.')
   if (!bots.some((b) => b.id === open)) open = bots[0]?.id || ''
@@ -127,7 +127,7 @@ async function post(b, button) {
   button.disabled = true
   try {
     const { posted } = await api(`/api/bots/${b.id}/post`, 'POST')
-    toast(posted ? `${plural(posted, 'job')} posted` : 'Nothing new since the last time')
+    toast(posted ? `${plural(posted, 'job')} posted` : 'Everything that fits was posted already, or no job fits')
     take(await api('/api/state'))
     draw()
   } catch (e) { toast(e.message, true) } finally { button.disabled = false }

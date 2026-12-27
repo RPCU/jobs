@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -183,15 +184,14 @@ func (p *Poster) Run(ctx context.Context) {
 
 // Round lets every bot whose time it is post.
 func (p *Poster) Round(ctx context.Context, now time.Time) {
-	if !p.Board.Settled() {
-		return
-	}
+	settled := p.Board.Settled()
 	for _, b := range p.Store.Read().Bots {
 		if ctx.Err() != nil {
 			return
 		}
-		if b.ready(now, p.Zone) {
-			if _, err := p.post(ctx, b.ID, now); err != nil {
+		// The first time it waits for all sites, to pick the best.
+		if (settled || !b.Last.IsZero()) && b.ready(now, p.Zone) {
+			if _, err := p.post(ctx, b.ID, now, false); err != nil {
 				p.Log.Warn("post to Discord", "bot", b.ID, "error", err)
 			}
 		}
@@ -207,14 +207,14 @@ func (p *Poster) Now(ctx context.Context, w Who, id string) (int, error) {
 	case b.Webhook == "":
 		return 0, errors.New("Give the bot a Discord channel first.")
 	}
-	n, err := p.post(ctx, id, time.Now())
+	n, err := p.post(ctx, id, time.Now(), true)
 	if err == nil && n == 0 && !p.Board.Settled() {
-		err = errors.New("Nothing found yet: the job sites are still being read. The bot posts by itself in a few minutes.")
+		err = errors.New("No job fits yet, and the job sites are still being read. Try again in a few minutes.")
 	}
 	return n, err
 }
 
-func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error) {
+func (p *Poster) post(ctx context.Context, id string, now time.Time, click bool) (int, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var b Bot
@@ -228,7 +228,7 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 	}
 	// While the sites are being read, a click posts what is there. The rest isn't
 	// told then, and the bot's first round is still to come.
-	early := !p.Board.Settled()
+	early := b.Last.IsZero() && !p.Board.Settled()
 	news, more, told := b.news(p.Board.Jobs(), now)
 	if early {
 		more, told = 0, nil
@@ -236,15 +236,21 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 			told = append(told, h.Key())
 		}
 	}
+	old := click && len(news) == 0
+	if old {
+		news = b.older(p.Board.Jobs(), now)
+	}
 	// What was started is finished even if the app stops: a post that is out has
 	// to be remembered.
 	ctx = context.WithoutCancel(ctx)
 	var failed error
-	posted := 0
+	posted, sent := 0, []string{}
 	parts := slices.Collect(slices.Chunk(news, perPost))
 	for i, part := range parts {
 		content := ""
-		if i == 0 && b.Posted == 0 {
+		if i == 0 && old {
+			content = "Nothing new right now, so here are older ones that are still open."
+		} else if i == 0 && b.Posted == 0 {
 			content = "👋 I look for new jobs from now on. Here are a few recent ones."
 		}
 		if i == len(parts)-1 && more > 0 {
@@ -259,6 +265,9 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 			break
 		}
 		posted += len(part)
+		for _, h := range part {
+			sent = append(sent, h.Key())
+		}
 	}
 	err := p.Store.Update(func(d *Data) error {
 		for i := range d.Bots {
@@ -268,6 +277,13 @@ func (p *Poster) post(ctx context.Context, id string, now time.Time) (int, error
 			}
 			last := x.Last
 			x.tell(told, posted, now)
+			if x.Sent == nil {
+				x.Sent = map[string]time.Time{}
+			}
+			for _, k := range sent {
+				x.Sent[k] = now
+			}
+			maps.DeleteFunc(x.Sent, func(_ string, t time.Time) bool { return now.Sub(t) > 365*24*time.Hour })
 			if early {
 				x.Last = last
 			}

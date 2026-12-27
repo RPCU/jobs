@@ -30,7 +30,9 @@ type Bot struct {
 	Channel string `json:"channel"` // the webhook's name on Discord
 
 	// Told are the jobs, by their Key, that were posted, or were there before the bot.
-	Told    map[string]time.Time `json:"told"`
+	Told map[string]time.Time `json:"told"`
+	// Sent are those of them that really were in a message.
+	Sent    map[string]time.Time `json:"sent,omitempty"`
 	Posted  int                  `json:"posted"`
 	Last    time.Time            `json:"last,omitzero"`  // round
 	Problem string               `json:"problem"`        // of the last round
@@ -179,7 +181,9 @@ func Hits(f job.Filter, jobs []job.Job, now time.Time) []Hit {
 }
 
 const (
-	fresh     = 7 * 24 * time.Hour // older ones are only on the page
+	fresh     = 7 * 24 * time.Hour  // older ones are only on the page, until asked for
+	freshOwn  = 30 * 24 * time.Hour // of a company's own list: they stay open for longer
+	clickPost = 10                  // older ones, on a click
 	firstPost = 5
 	mostPost  = 20
 	pace      = 30 * time.Minute
@@ -207,7 +211,11 @@ func (b Bot) news(jobs []job.Job, now time.Time) (post []Hit, more int, told []s
 			continue
 		}
 		told = append(told, h.Key())
-		if now.Sub(h.Posted) < fresh {
+		limit := fresh
+		if h.Direct {
+			limit = freshOwn
+		}
+		if now.Sub(h.Posted) < limit {
 			post = append(post, h)
 		}
 	}
@@ -223,6 +231,17 @@ func (b Bot) news(jobs []job.Job, now time.Time) (post []Hit, more int, told []s
 	}
 	slices.SortStableFunc(post, func(x, y Hit) int { return x.Posted.Compare(y.Posted) })
 	return post, more, told
+}
+
+// older are open jobs that never went out, the best ones first: for a click when
+// there is nothing new.
+func (b Bot) older(jobs []job.Job, now time.Time) []Hit {
+	out := slices.DeleteFunc(Hits(b.Filter, jobs, now), func(h Hit) bool {
+		_, ok := b.Sent[h.Key()]
+		return ok
+	})
+	slices.SortStableFunc(out, func(x, y Hit) int { return cmp.Compare(len(y.Skills), len(x.Skills)) })
+	return out[:min(len(out), clickPost)]
 }
 
 // tell remembers a round.

@@ -129,6 +129,33 @@ func TestPostNowWhileReading(t *testing.T) {
 	}
 }
 
+func TestPostNowOlder(t *testing.T) {
+	now := time.Now()
+	b := &board{busy: true}
+	for n := range 14 {
+		b.jobs = append(b.jobs, offer(n, now.Add(-time.Duration(60+n)*24*time.Hour)))
+	}
+	p, c := setup(t, b)
+	who, id, ctx := Who{Admin: true}, p.Store.Read().Bots[0].ID, context.Background()
+	for i, want := range []int{10, 4, 0} {
+		if b.busy = false; i == 0 {
+			b.busy = true // a click doesn't wait for the sites
+		}
+		if n, err := p.Now(ctx, who, id); n != want || err != nil {
+			t.Fatalf("click %d: %d, %v", i, n, err)
+		}
+	}
+	if !strings.Contains(c.posts[0].Content, "still open") {
+		t.Errorf("%q", c.posts[0].Content)
+	}
+	own := offer(50, now.Add(-20*24*time.Hour))
+	own.Direct = true
+	b.jobs, b.busy = append(b.jobs, own), true
+	if p.Round(ctx, now.Add(time.Hour)); p.Store.Read().Bots[0].Posted != 15 {
+		t.Error("a company's job of three weeks ago is missing, or a known bot waits for the sites")
+	}
+}
+
 func TestDiscordFails(t *testing.T) {
 	now := time.Now()
 	b := &board{jobs: []job.Job{offer(1, now)}}
