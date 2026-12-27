@@ -108,8 +108,9 @@ func TestBots(t *testing.T) {
 		t.Errorf("%+v", mine)
 	}
 	_, out = call(t, srv, "GET", "/api/bots/"+mine.ID+"/jobs", "")
-	// Not the one for America, the one in an office, or the developer.
-	if !strings.Contains(out, `"total":4`) || strings.Contains(out, "Prometheus.") {
+	// Not the one for America, the one in an office, the developer, or the one of a
+	// general site.
+	if !strings.Contains(out, `"total":3`) || strings.Contains(out, "Prometheus.") {
 		t.Error(out)
 	}
 	id := s.board.Jobs()[0].ID
@@ -119,7 +120,7 @@ func TestBots(t *testing.T) {
 	if code, _ = call(t, srv, "GET", "/api/jobs/x", ""); code != 404 {
 		t.Errorf("no such job: %d", code)
 	}
-	if code, out = call(t, srv, "POST", "/api/preview", `{"titles":["developer"]}`); code != 200 || !strings.Contains(out, "Backend Developer") {
+	if code, out = call(t, srv, "POST", "/api/preview", `{"titles":["developer"],"general":true}`); code != 200 || !strings.Contains(out, "Backend Developer") {
 		t.Errorf("%d %s", code, out)
 	}
 	if code, _ = call(t, srv, "POST", "/api/preview", `{"titles":[]}`); code != 400 {

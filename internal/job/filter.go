@@ -22,6 +22,8 @@ type Filter struct {
 	Without []string `json:"without"`
 	Places  []string `json:"places"`
 	Remote  bool     `json:"remote"` // only remote jobs
+	// General also takes jobs that are only on a general job site.
+	General bool `json:"general"`
 	// Towns, for the jobs that aren't remote.
 	Towns  []string `json:"towns"`
 	Levels []string `json:"levels"`
@@ -52,6 +54,13 @@ func Default() Filter {
 		Towns:     []string{},
 		Remote:    true, Levels: []string{}, Types: []string{},
 	}
+}
+
+// General are the job sites where anyone posts anything.
+var General = []string{"Himalayas", "EU Remote Jobs", "We Work Remotely", "Remote OK", "Jobicy", "Arbeitnow", "Remotive", "Working Nomads"}
+
+func (j Job) general() bool {
+	return !slices.ContainsFunc(j.Links, func(l Link) bool { return !slices.Contains(General, l.Source) })
 }
 
 // Preset is a filter to start from.
@@ -178,7 +187,7 @@ func (f Filter) Titled(title string) bool {
 // Match tells whether a job fits, and the skills it asks for. What a job
 // doesn't say never leaves it out, except its salary when Paid is set.
 func (f Filter) Match(j Job, now time.Time) ([]string, bool) {
-	if !f.Titled(j.Title) || (f.Remote && !j.Remote) {
+	if !f.Titled(j.Title) || (f.Remote && !j.Remote) || (!f.General && j.general()) {
 		return nil, false
 	}
 	if !j.Remote && len(f.Towns) > 0 && !hasAny(Norm(j.Where), f.Towns...) {

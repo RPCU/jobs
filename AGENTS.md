@@ -27,6 +27,8 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
   jobs stay, and everything is read again.
 - `Job.Key` tells whether two are the same job; the ID also has office or remote.
   `Told` has keys.
+- No consultancies (`Job.Consulting`), the user doesn't want them. The rest of what
+  the companies were chosen by is in `company.go`.
 - Before adding a company, look at its feed: some names belong to another company,
   or only have the tool's DEMO jobs. Only IT jobs are kept (`job.IT`).
 - A job is posted once per bot: `Told` is saved with the round. Bots wait until

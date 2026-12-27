@@ -101,9 +101,11 @@ function draw() {
   const { bots } = state, on = bots.filter((b) => b.on && b.linked)
   $('hero').dataset.state = bots.some((b) => b.problem) ? 'bad' : on.length ? 'good' : 'loading'
   $('headline').textContent = on.length ? `${plural(on.length, 'bot')} looking for jobs` : bots.length ? 'Give your bot a Discord channel' : 'Make your first bot'
-  $('subline').textContent = state.reading ? `${plural(state.jobs, 'job')} so far. Still reading the job sites: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 30), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} from ${state.sites.length} sites and ${state.companies} companies, and posts the ones you want on Discord.`
+  $('subline').textContent = state.reading ? `${plural(state.jobs, 'job')} so far. Still reading where they come from: ${plural(state.reading, 'page')} left, about ${plural(Math.ceil(state.reading / 30), 'minute')}. Bots post by themselves once it is done.` : `Each bot looks through ${plural(state.jobs, 'job')} of ${state.companies} companies and a few other places, and posts the ones you want on Discord.`
   $('bots').replaceChildren(...bots.map(row))
-  $('sites').replaceChildren(`Jobs from the career pages of ${state.companies} companies, `, ...state.sites.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : '']), '.')
+  const credit = (list) => list.flatMap((s, i) => [i ? ', ' : '', el('a', { href: s.url, target: '_blank', rel: 'noopener' }, s.name), state.sources[s.name]?.problem ? ' (not answering)' : ''])
+  const general = (s) => state.general.includes(s.name)
+  $('sites').replaceChildren(`Jobs from the career pages of ${state.companies} companies, `, ...credit(state.sites.filter((s) => !general(s))), '. For bots that also want general job sites: ', ...credit(state.sites.filter(general)), '.')
   if (!bots.some((b) => b.id === open)) open = bots[0]?.id || ''
   results()
 }
@@ -234,7 +236,7 @@ function edit(b, discord, preset) {
     name: el('input', { required: true, maxlength: 60, value: v.name, placeholder: 'Platform jobs in Europe' }),
     min: el('input', { type: 'number', min: 0, max: 60, value: f.minSkills, inputmode: 'numeric' }),
     salary: el('input', { type: 'number', min: 0, max: 1000000, step: 1000, value: f.salary || '', placeholder: 'No minimum', inputmode: 'numeric' }),
-    paid: el('input', { type: 'checkbox', checked: f.paid }), remote: el('input', { type: 'checkbox', checked: f.remote }),
+    paid: el('input', { type: 'checkbox', checked: f.paid }), remote: el('input', { type: 'checkbox', checked: f.remote }), general: el('input', { type: 'checkbox', checked: f.general }),
     zone: el('input', { value: f.zone, placeholder: 'Any', list: 'zones', autocomplete: 'off' }),
     hook: el('input', { type: 'password', autocomplete: 'off', placeholder: b?.linked ? 'Paste another one to change it' : 'https://discord.com/api/webhooks/…' }),
     pace: el('select', {}, el('option', { value: '', selected: !v.daily }, 'As they come'), el('option', { value: 'daily', selected: v.daily }, 'Once a day, at 9:00')),
@@ -242,7 +244,7 @@ function edit(b, discord, preset) {
     off: el('input', { type: 'checkbox' }),
   }
   const filter = () => ({ titles: titles.get(), skills: skills.get(), without: without.get(), places: places.get(), towns: towns.get(), minSkills: Math.min(+i.min.value || 0, skills.get().length),
-    remote: i.remote.checked, levels: ticked(levels), types: ticked(types), salary: Math.round(+i.salary.value || 0), paid: i.paid.checked, zone: i.zone.value.trim() })
+    remote: i.remote.checked, general: i.general.checked, levels: ticked(levels), types: ticked(types), salary: Math.round(+i.salary.value || 0), paid: i.paid.checked, zone: i.zone.value.trim() })
   const out = el('div', { class: 'preview', 'aria-live': 'polite' })
   async function preview() {
     const mine = ++turn
@@ -273,6 +275,7 @@ function edit(b, discord, preset) {
     group('Where', places.node, 'Countries or regions the job is open to. “Worldwide” means open to everyone. Empty: any country.'),
     el('label', { class: 'check' }, i.remote, 'Remote jobs only: leaves out offices, hybrid ones and those that don’t say'),
     group('Towns, for office jobs', towns.node, 'Only used when the box above isn’t ticked. For example Paris or Tokyo.'),
+    el('label', { class: 'check' }, i.general, 'Also search general job sites: more jobs, but less carefully chosen'),
     group('Skills', skills.node, 'Looked for in the whole job offer.'),
     field('How many of these skills at least', i.min),
     group('Not in the title', without.node),

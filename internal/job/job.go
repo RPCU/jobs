@@ -209,6 +209,27 @@ func IT(title string) bool {
 		!hasAny(t, "sales", "account executive", "account manager", "recruiter", "marketing", "counsel", "legal", "accountant", "accounting")
 }
 
+// Consulting tells whether the work is for a consultancy's clients.
+func (j Job) Consulting() bool {
+	return hasAny(Norm(j.Title), "consulting", "consultant", "consultante", "consultancy", "conseil", "berater", "beratung") ||
+		hasAny(
+			Norm(j.Company),
+			"consulting",
+			"consultancy",
+			"consultants",
+			"conseil",
+			"esn",
+			"accenture",
+			"capgemini",
+			"sopra steria",
+			"epam",
+			"sfeir",
+			"theodo",
+			"ekimetrics",
+			"artefact",
+		)
+}
+
 func level(title string) string {
 	t := Norm(title)
 	switch {

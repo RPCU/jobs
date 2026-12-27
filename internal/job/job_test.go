@@ -215,6 +215,21 @@ func TestKey(t *testing.T) {
 	}
 }
 
+func TestGeneral(t *testing.T) {
+	f, now := Default(), time.Now()
+	j := offer(func(j *Job) { j.Links = []Link{{"Remotive", "https://remotive.com/x"}} })
+	if _, ok := f.Match(j, now); ok {
+		t.Error("a general site's job, not asked for")
+	}
+	if _, ok := f.Match(Merge(j, offer(func(*Job) {})), now); !ok {
+		t.Error("the company has it too")
+	}
+	f.General = true
+	if _, ok := f.Match(j, now); !ok {
+		t.Error("asked for, but missing")
+	}
+}
+
 func TestOffices(t *testing.T) {
 	now := time.Now()
 	office := offer(func(j *Job) { j.Remote, j.Places, j.Where = false, []string{"France"}, "Paris" })

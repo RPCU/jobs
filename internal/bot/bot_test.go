@@ -30,7 +30,7 @@ func (f trip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 func offer(n int, posted time.Time) job.Job {
 	j := job.Job{
 		Title: fmt.Sprintf("DevOps Engineer %d", n), Company: "Acme @everyone", Remote: true, Places: []string{job.World}, Where: "Anywhere",
-		Text: "Kubernetes", Posted: posted, Links: []job.Link{{Source: "Himalayas", URL: "https://himalayas.app/x"}},
+		Text: "Kubernetes", Posted: posted, Links: []job.Link{{Source: "Acme careers", URL: "https://acme.test/x"}},
 	}
 	j.Finish()
 	return j
@@ -83,7 +83,7 @@ func TestEachJobOnce(t *testing.T) {
 	if len(c.posts) != 1 || len(c.posts[0].Embeds) != 5 || !strings.Contains(c.posts[0].Content, "3 more on <https://jobs.test/#") {
 		t.Fatalf("%+v", c.posts)
 	}
-	if e := c.posts[0].Embeds[0]; strings.Contains(e.Description, "@everyone") || c.posts[0].Mentions.Parse == nil || e.Footer.Text != "via Himalayas" {
+	if e := c.posts[0].Embeds[0]; strings.Contains(e.Description, "@everyone") || c.posts[0].Mentions.Parse == nil || e.Footer.Text != "via Acme careers" {
 		t.Errorf("%+v", e)
 	}
 	p.Round(ctx, now.Add(time.Hour))

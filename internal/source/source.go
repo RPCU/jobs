@@ -60,11 +60,17 @@ var fixed = []feed{
 
 const maxSearches = 120
 
-// feeds are the fixed ones and Himalayas' search, which the bots' filters feed.
+// feeds are what has to be read for these filters: the general job sites only if
+// one asks for them, with a search on Himalayas for each of its titles.
 func feeds(filters []job.Filter) []feed {
 	var each [][]string
 	longest := 0
+	general := false
 	for _, f := range filters {
+		if !f.General {
+			continue
+		}
+		general = true
 		var list []string
 		for _, t := range f.Titles {
 			for _, w := range where(f.Places) {
@@ -74,7 +80,12 @@ func feeds(filters []job.Filter) []feed {
 		each = append(each, list)
 		longest = max(longest, len(list))
 	}
-	out := slices.Concat(fixed, companyFeeds())
+	out := companyFeeds()
+	for _, f := range fixed {
+		if general || !slices.Contains(job.General, f.source) {
+			out = append(out, f)
+		}
+	}
 	// In turns: one long filter doesn't take the others' place.
 	seen := map[string]bool{}
 	for i := range longest {
@@ -131,7 +142,7 @@ func link(address, host string) string {
 // add finishes a job, or drops one that can't be used.
 func add(out []job.Job, j job.Job, source, address, host string) []job.Job {
 	address = link(address, host)
-	if address == "" || strings.TrimSpace(j.Title) == "" || j.Posted.IsZero() {
+	if address == "" || strings.TrimSpace(j.Title) == "" || j.Posted.IsZero() || j.Consulting() {
 		return out
 	}
 	j.Links = []job.Link{{Source: source, URL: address}}

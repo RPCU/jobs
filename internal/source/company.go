@@ -12,6 +12,12 @@ import (
 	"github.com/RPCU/jobs/internal/job"
 )
 
+// Chosen in December 2026 for modern technology, interesting work and how people
+// are treated. Left out: consultancies, weapons, gambling, companies reported for
+// extreme hours or a bad hiring process, and those rated under 3.7 of 5 by their
+// employees, or under 3.5 for the balance with life (jobsbyculture.com), unless
+// they have 4.5 overall. Look a company up before adding it.
+//
 // companies publish their openings through their recruiting tool, which offers
 // them to anyone: greenhouse, lever,
 // ashby or teamtailor. These jobs are real, are there as
@@ -36,15 +42,9 @@ var companies = []struct{ tool, id, name string }{
 	{"ashby", "akur8", "Akur8"},
 	{"ashby", "seyna", "Seyna"},
 	{"ashby", "lifen", "Lifen"},
-	{"ashby", "voodoo", "Voodoo"},
-	{"ashby", "morpho", "Morpho"},
 	{"lever", "scaleway", "Scaleway"},
 	{"lever", "alice-bob", "Alice & Bob"},
 	{"lever", "sonarsource", "Sonar"},
-	{"lever", "theodo", "Theodo"},
-	{"lever", "sfeir", "SFEIR"},
-	{"lever", "ekimetrics", "Ekimetrics"},
-	{"lever", "verkor", "Verkor"},
 	{"lever", "agicap", "Agicap"},
 	{"lever", "brevo", "Brevo"},
 	{"lever", "pigment", "Pigment"},
@@ -52,18 +52,12 @@ var companies = []struct{ tool, id, name string }{
 	{"lever", "blablacar", "BlaBlaCar"},
 	{"lever", "malt", "Malt"},
 	{"lever", "swile", "Swile"},
-	{"lever", "veepee", "Veepee"},
-	{"lever", "vestiairecollective", "Vestiaire Collective"},
 	{"lever", "kpler", "Kpler"},
-	{"lever", "winamax", "Winamax"},
-	{"lever", "younited", "Younited"},
 	{"greenhouse", "dataiku", "Dataiku"},
 	{"greenhouse", "algolia", "Algolia"},
 	{"greenhouse", "mirakl", "Mirakl"},
 	{"greenhouse", "platformsh", "Upsun"},
 	{"greenhouse", "shifttechnology", "Shift Technology"},
-	{"greenhouse", "artefact", "Artefact"},
-	{"greenhouse", "ivalua", "Ivalua"},
 	{"teamtailor", "gitguardian", "GitGuardian"},
 	{"teamtailor", "stormshield", "Stormshield"},
 	{"teamtailor", "harfanglab", "HarfangLab"},
@@ -74,14 +68,31 @@ var companies = []struct{ tool, id, name string }{
 	{"teamtailor", "shine", "Shine"},
 	{"teamtailor", "payfit", "PayFit"},
 	{"teamtailor", "yousign", "Yousign"},
-	{"teamtailor", "ornikar", "Ornikar"},
-	{"teamtailor", "indy", "Indy"},
-	{"teamtailor", "wakam", "Wakam"},
-	{"teamtailor", "gameloft", "Gameloft"},
-	{"teamtailor", "ankama", "Ankama"},
+	// French startups
+	{"ashby", "ami", "AMI Labs"},
+	{"ashby", "whitecircle", "White Circle"},
+	{"ashby", "poolside", "Poolside"},
+	{"lever", "doctrine", "Doctrine"},
+	{"ashby", "genesis", "Genesis AI"},
+	{"ashby", "linkup", "Linkup"},
+	{"ashby", "vsora", "VSORA"},
+	{"ashby", "pelico", "Pelico"},
+	{"ashby", "dotfile", "Dotfile"},
+	{"ashby", "finary", "Finary"},
+	{"ashby", "formance", "Formance"},
+	{"ashby", "inato", "Inato"},
+	{"ashby", "the-exploration-company", "The Exploration Company"},
+	{"lever", "loftorbital", "Loft Orbital"},
+	{"lever", "raidium", "Raidium"},
+	{"teamtailor", "prophesee", "Prophesee"},
+	{"teamtailor", "sipearl", "SiPearl"},
+	{"teamtailor", "renaissancefusion", "Renaissance Fusion"},
+	{"teamtailor", "sweep", "Sweep"},
+	{"teamtailor", "stoik", "Stoïk"},
+	{"teamtailor", "hublo", "Hublo"},
+	{"teamtailor", "akeneo", "Akeneo"},
 	// Infrastructure, cloud and observability
 	{"greenhouse", "grafanalabs", "Grafana Labs"},
-	{"greenhouse", "canonical", "Canonical"},
 	{"greenhouse", "gitlab", "GitLab"},
 	{"greenhouse", "cloudflare", "Cloudflare"},
 	{"greenhouse", "datadog", "Datadog"},
@@ -92,17 +103,14 @@ var companies = []struct{ tool, id, name string }{
 	{"greenhouse", "fastly", "Fastly"},
 	{"greenhouse", "digitalocean98", "DigitalOcean"},
 	{"greenhouse", "nebius", "Nebius"},
-	{"greenhouse", "coreweave", "CoreWeave"},
 	{"greenhouse", "pagerduty", "PagerDuty"},
 	{"greenhouse", "newrelic", "New Relic"},
-	{"greenhouse", "sumologic", "Sumo Logic"},
 	{"greenhouse", "circleci", "CircleCI"},
 	{"greenhouse", "tigera", "Tigera"},
 	{"greenhouse", "cockroachlabs", "Cockroach Labs"},
 	{"greenhouse", "planetscale", "PlanetScale"},
 	{"greenhouse", "upbound", "Upbound"},
 	{"greenhouse", "pulumicorporation", "Pulumi"},
-	{"greenhouse", "vercel", "Vercel"},
 	{"greenhouse", "databricks", "Databricks"},
 	{"lever", "sysdig", "Sysdig"},
 	{"ashby", "docker", "Docker"},
@@ -110,8 +118,6 @@ var companies = []struct{ tool, id, name string }{
 	{"ashby", "supabase", "Supabase"},
 	{"ashby", "render", "Render"},
 	{"ashby", "railway", "Railway"},
-	{"ashby", "clickhouse", "ClickHouse"},
-	{"ashby", "snowflake", "Snowflake"},
 	{"ashby", "sentry", "Sentry"},
 	{"ashby", "posthog", "PostHog"},
 	{"ashby", "signoz", "SigNoz"},
@@ -121,8 +127,6 @@ var companies = []struct{ tool, id, name string }{
 	{"ashby", "zilliz", "Zilliz"},
 	{"ashby", "fluidstack", "Fluidstack"},
 	{"ashby", "crusoe", "Crusoe"},
-	{"ashby", "lambda", "Lambda"},
-	{"ashby", "blacksmith", "Blacksmith"},
 	{"ashby", "namespace", "Namespace"},
 	{"ashby", "inngest", "Inngest"},
 	{"ashby", "restate", "Restate"},
@@ -135,16 +139,22 @@ var companies = []struct{ tool, id, name string }{
 	{"greenhouse", "brave", "Brave"},
 	{"ashby", "semgrep", "Semgrep"},
 	{"ashby", "socket", "Socket"},
-	{"ashby", "vanta", "Vanta"},
 	{"greenhouse", "mozilla", "Mozilla"},
 	{"greenhouse", "wikimedia", "Wikimedia"},
 	{"greenhouse", "proton", "Proton"},
 	{"greenhouse", "bitwarden", "Bitwarden"},
 	{"ashby", "1password", "1Password"},
 	// Software and AI
+	{"ashby", "plaid", "Plaid"},
+	{"ashby", "buffer", "Buffer"},
+	{"ashby", "zapier", "Zapier"},
+	{"greenhouse", "mercury", "Mercury"},
+	{"greenhouse", "asana", "Asana"},
+	{"greenhouse", "airtable", "Airtable"},
+	{"greenhouse", "twilio", "Twilio"},
+	{"greenhouse", "hubspotjobs", "HubSpot"},
 	{"greenhouse", "stripe", "Stripe"},
 	{"greenhouse", "anthropic", "Anthropic"},
-	{"greenhouse", "figma", "Figma"},
 	{"greenhouse", "airbnb", "Airbnb"},
 	{"greenhouse", "reddit", "Reddit"},
 	{"greenhouse", "discord", "Discord"},
@@ -153,30 +163,21 @@ var companies = []struct{ tool, id, name string }{
 	{"greenhouse", "intercom", "Intercom"},
 	{"greenhouse", "graphcore", "Graphcore"},
 	{"ashby", "openai", "OpenAI"},
-	{"ashby", "cohere", "Cohere"},
-	{"ashby", "perplexity", "Perplexity"},
 	{"ashby", "elevenlabs", "ElevenLabs"},
-	{"ashby", "deepl", "DeepL"},
 	{"ashby", "black-forest-labs", "Black Forest Labs"},
 	{"ashby", "parloa", "Parloa"},
 	{"ashby", "synthesia", "Synthesia"},
 	{"ashby", "n8n", "n8n"},
-	{"ashby", "lovable", "Lovable"},
-	{"ashby", "modal", "Modal"},
 	{"ashby", "linear", "Linear"},
 	{"ashby", "notion", "Notion"},
 	{"ashby", "airbyte", "Airbyte"},
 	{"ashby", "sanity", "Sanity"},
-	{"ashby", "oyster", "Oyster"},
 	{"ashby", "replit", "Replit"},
-	{"ashby", "warp", "Warp"},
 	// Science, space, games and sport
 	{"greenhouse", "isomorphiclabs", "Isomorphic Labs"},
 	{"greenhouse", "isaraerospace", "Isar Aerospace"},
 	{"greenhouse", "planetlabs", "Planet Labs"},
 	{"greenhouse", "riotgames", "Riot Games"},
-	{"greenhouse", "epicgames", "Epic Games"},
-	{"greenhouse", "roblox", "Roblox"},
 	{"greenhouse", "duolingo", "Duolingo"},
 	{"greenhouse", "khanacademy", "Khan Academy"},
 	{"greenhouse", "oura", "Oura"},
@@ -185,24 +186,80 @@ var companies = []struct{ tool, id, name string }{
 	// Europe
 	{"greenhouse", "wolt", "Wolt"},
 	{"greenhouse", "commercetools", "commercetools"},
-	{"greenhouse", "trivago", "trivago"},
 	{"lever", "octoenergy", "Octopus Energy"},
 	{"lever", "metabase", "Metabase"},
 	{"greenhouse", "adyen", "Adyen"},
-	{"greenhouse", "celonis", "Celonis"},
-	{"greenhouse", "sumup", "SumUp"},
-	{"greenhouse", "n26", "N26"},
-	{"greenhouse", "traderepublicbank", "Trade Republic"},
 	{"greenhouse", "monzo", "Monzo"},
 	{"greenhouse", "wise", "Wise"},
 	{"greenhouse", "gocardless", "GoCardless"},
-	{"greenhouse", "hellofresh", "HelloFresh"},
-	{"greenhouse", "deliveroo", "Deliveroo"},
-	{"greenhouse", "contentful", "Contentful"},
-	{"greenhouse", "typeform", "Typeform"},
-	{"greenhouse", "cabify", "Cabify"},
-	{"greenhouse", "wallapop", "Wallapop"},
 	{"ashby", "mollie", "Mollie"},
+	// Startups elsewhere: tools for developers and data
+	{"ashby", "netbird", "NetBird"},
+	{"ashby", "pinecone", "Pinecone"},
+	{"ashby", "clerk", "Clerk"},
+	{"greenhouse", "buildkite", "Buildkite"},
+	{"greenhouse", "tines", "Tines"},
+	{"greenhouse", "sourcegraph91", "Sourcegraph"},
+	{"greenhouse", "datacamp", "DataCamp"},
+	{"ashby", "goteleport", "Teleport"},
+	{"ashby", "coder", "Coder"},
+	{"ashby", "dash0", "Dash0"},
+	{"ashby", "kong", "Kong"},
+	{"ashby", "plane", "Plane"},
+	{"ashby", "convex-dev", "Convex"},
+	{"ashby", "turbopuffer", "turbopuffer"},
+	{"ashby", "lancedb", "LanceDB"},
+	{"ashby", "motherduck", "MotherDuck"},
+	{"ashby", "materialize", "Materialize"},
+	{"ashby", "tigerdata", "Tiger Data"},
+	{"ashby", "astronomer", "Astronomer"},
+	{"ashby", "prefect", "Prefect"},
+	{"ashby", "ghost", "Ghost"},
+	{"ashby", "attio", "Attio"},
+	{"greenhouse", "honeycomb", "Honeycomb"},
+	{"greenhouse", "launchdarkly", "LaunchDarkly"},
+	{"greenhouse", "mattermost", "Mattermost"},
+	{"greenhouse", "pingcap", "PingCAP"},
+	{"greenhouse", "yugabyte", "Yugabyte"},
+	{"greenhouse", "singlestore", "SingleStore"},
+	{"greenhouse", "starburst", "Starburst"},
+	{"greenhouse", "dremio", "Dremio"},
+	{"greenhouse", "fivetran", "Fivetran"},
+	{"teamtailor", "spacelift", "Spacelift"},
+	// AI
+	{"ashby", "weaviate", "Weaviate"},
+	{"ashby", "deepgram", "Deepgram"},
+	{"ashby", "wayve", "Wayve"},
+	{"ashby", "anyscale", "Anyscale"},
+	{"ashby", "sierra", "Sierra"},
+	{"ashby", "legora", "Legora"},
+	{"ashby", "langchain", "LangChain"},
+	{"ashby", "llamaindex", "LlamaIndex"},
+	{"ashby", "braintrust", "Braintrust"},
+	{"ashby", "baseten", "Baseten"},
+	{"ashby", "thinkingmachines", "Thinking Machines"},
+	{"ashby", "reflectionai", "Reflection AI"},
+	{"ashby", "langdock", "Langdock"},
+	{"ashby", "peec", "Peec AI"},
+	{"ashby", "gorgias", "Gorgias"},
+	{"greenhouse", "togetherai", "Together AI"},
+	// Chips, robots, energy, space and biology
+	{"ashby", "cerebras", "Cerebras"},
+	{"ashby", "axelera", "Axelera AI"},
+	{"ashby", "physicalintelligence", "Physical Intelligence"},
+	{"ashby", "sereact", "Sereact"},
+	{"ashby", "watershed", "Watershed"},
+	{"ashby", "iceye", "ICEYE"},
+	{"ashby", "cradlebio", "Cradle"},
+	{"greenhouse", "tenstorrent", "Tenstorrent"},
+	{"greenhouse", "riverlane", "Riverlane"},
+	{"greenhouse", "marvelfusion", "Marvel Fusion"},
+	{"greenhouse", "arcinstitute", "Arc Institute"},
+	{"lever", "anybotics", "ANYbotics"},
+	{"teamtailor", "multiversecomputing", "Multiverse Computing"},
+	{"teamtailor", "tibber", "Tibber"},
+	// Finance
+	{"ashby", "pleo", "Pleo"},
 	// Japan
 	{"greenhouse", "paypay", "PayPay"},
 	{"lever", "woven-by-toyota", "Woven by Toyota"},
@@ -216,6 +273,23 @@ const (
 	// A job stays this long after it was last on its company's list.
 	open = 60 * time.Hour
 )
+
+// wanted takes out of the jobs from before what comes from a company that is no
+// longer on the list, and consulting.
+func wanted(jobs map[string]job.Job) {
+	known := map[string]bool{}
+	for _, c := range companies {
+		known[c.name+" careers"] = true
+	}
+	for id, j := range jobs {
+		j.Links = slices.DeleteFunc(j.Links, func(l job.Link) bool { return strings.HasSuffix(l.Source, " careers") && !known[l.Source] })
+		if len(j.Links) == 0 || j.Consulting() {
+			delete(jobs, id)
+			continue
+		}
+		jobs[id] = j
+	}
+}
 
 func companyFeeds() []feed {
 	var out []feed
@@ -244,7 +318,8 @@ func companyFeeds() []feed {
 // the company says where. Only jobs in IT are kept.
 func direct(out []job.Job, j job.Job, name, address, location string) []job.Job {
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || j.Posted.IsZero() || !job.IT(j.Title) || strings.HasPrefix(j.Title, "DEMO") {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || j.Posted.IsZero() || !job.IT(j.Title) || strings.HasPrefix(j.Title, "DEMO") ||
+		j.Consulting() {
 		return out
 	}
 	location = job.Line(location, 80)

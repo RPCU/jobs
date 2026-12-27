@@ -25,7 +25,7 @@ import (
 
 const (
 	keep     = 45 * 24 * time.Hour // after it was posted
-	maxJobs  = 10000
+	maxJobs  = 12000
 	maxBytes = 32 << 20
 	retry    = 30 * time.Minute
 )
@@ -140,6 +140,7 @@ func Open(path string, log *slog.Logger) *Board {
 	}
 	if err == nil && k.Jobs != nil && k.Next != nil {
 		b.jobs, b.next = k.Jobs, k.Next
+		wanted(b.jobs)
 	}
 	return b
 }

@@ -280,6 +280,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"jobs":      len(jobs),
 		"reading":   left,
 		"sites":     source.Sites,
+		"general":   job.General,
 		"sources":   s.board.Sources(),
 		"places":    job.Choices(),
 		"levels":    job.Levels,

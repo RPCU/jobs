@@ -14,14 +14,16 @@ what it finds ends up there as messages.
 
 ## Where the jobs come from
 
-- **Companies' own career pages**: about 180 in tech, many of them French, chosen
-  because they do interesting work. The list is `internal/source/company.go`.
+- **Companies' own career pages**: about 220 in tech, from startups to
+  large ones, many of them French, chosen
+  for modern technology, interesting work and good conditions. No consultancies. The list is `internal/source/company.go`.
   Their recruiting tools (Greenhouse, Lever, Ashby, Teamtailor) offer the openings
   to anyone. These jobs are open as long as they are on the company's list, in an
   office or remote.
-- **Job sites**: Himalayas, EU Remote Jobs, We Work Remotely, Remote OK, Jobicy,
-  Arbeitnow, Remotive, Working Nomads and SwissDevJobs, through their API or feed.
-- **Hacker News**: the month's "Who is hiring?".
+- **General job sites**, only for bots that ask for them: Himalayas, EU Remote Jobs, We Work Remotely, Remote OK, Jobicy,
+  Arbeitnow, Remotive and Working Nomads, through their API or feed.
+- **Hacker News**: the month's "Who is hiring?", often startups.
+- **SwissDevJobs**: IT jobs in Switzerland, with their salary.
 
 They are named and linked to. The app reads each a few times a day. It doesn't
 read pages made for people, or get around a site's protection.

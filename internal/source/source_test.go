@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -172,6 +173,7 @@ func TestLink(t *testing.T) {
 
 func TestSearches(t *testing.T) {
 	long, short := job.Default(), job.Filter{Titles: []string{"nurse"}, Places: []string{"Japan"}}
+	long.General, short.General = true, true
 	long.Places = []string{"France", "Germany", "Spain", "Italy", "Poland", "Sweden", "Norway", "Japan"}
 	list := feeds([]job.Filter{long, short, short})
 	last := list[len(list)-1].url
@@ -193,10 +195,30 @@ type trip func(*http.Request) (*http.Response, error)
 
 func (f trip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestGeneralSites(t *testing.T) {
+	for _, name := range job.General {
+		if !slices.ContainsFunc(Sites, func(s struct {
+			Name string `json:"name"`
+			URL  string `json:"url"`
+		},
+		) bool {
+			return s.Name == name
+		}) {
+			t.Errorf("%s isn't a site", name)
+		}
+	}
+	for _, f := range feeds([]job.Filter{job.Default()}) {
+		if slices.Contains(job.General, f.source) {
+			t.Errorf("%s is read though nobody wants it", f.source)
+		}
+	}
+}
+
 func TestReading(t *testing.T) {
 	now := time.Now()
 	b := Open(t.TempDir()+"/found.json", slog.New(slog.DiscardHandler))
 	b.now = func() time.Time { return now }
+	b.Filters = func() []job.Filter { return []job.Filter{{General: true}} }
 	calls, status := map[string]int{}, 200
 	b.client.Transport = trip(func(r *http.Request) (*http.Response, error) {
 		calls[r.URL.Host]++
@@ -256,5 +278,21 @@ func TestKept(t *testing.T) {
 	}
 	if got, err := load(path); err != nil || len(got.Jobs) != 1 || got.Next == nil || len(got.Next) != 0 {
 		t.Fatal(got, err)
+	}
+}
+
+func TestWanted(t *testing.T) {
+	jobs := map[string]job.Job{}
+	for id, j := range map[string]job.Job{
+		"stays":      {Title: "SRE", Company: "Proton", Links: []job.Link{{Source: "Proton careers"}}},
+		"gone":       {Title: "SRE", Company: "Old", Links: []job.Link{{Source: "Old careers"}}},
+		"elsewhere":  {Title: "SRE", Company: "Old", Links: []job.Link{{Source: "Old careers"}, {Source: "Hacker News"}}},
+		"consulting": {Title: "Engineer im IT-Consulting", Company: "X", Links: []job.Link{{Source: "SwissDevJobs"}}},
+	} {
+		jobs[id] = j
+	}
+	wanted(jobs)
+	if len(jobs) != 2 || jobs["stays"].Title == "" || len(jobs["elsewhere"].Links) != 1 {
+		t.Errorf("%+v", jobs)
 	}
 }
