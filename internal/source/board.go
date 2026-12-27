@@ -158,7 +158,9 @@ func (b *Board) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		// Asked again after each: a bot may be gone, or new.
+		read := 0
 		for list := b.due(); len(list) > 0 && ctx.Err() == nil; list = b.due() {
+			read++
 			b.read(ctx, list[0])
 			select {
 			case <-ctx.Done():
@@ -166,6 +168,9 @@ func (b *Board) Run(ctx context.Context) {
 			}
 		}
 		b.save()
+		if read > 0 {
+			b.Log.Info("read the job sites", "pages", read, "jobs", len(b.Jobs()))
+		}
 		select {
 		case <-ctx.Done():
 			return
