@@ -59,7 +59,7 @@ type kept struct {
 
 // rules is how jobs are understood. After a change everything is read again, with
 // the jobs from before still there meanwhile.
-const rules = 4
+const rules = 5
 
 type header struct {
 	Rules int                  `json:"rules"`

@@ -20,7 +20,7 @@ import (
 //
 // companies publish their openings through their recruiting tool, which offers
 // them to anyone: greenhouse, lever,
-// ashby or teamtailor. These jobs are real, are there as
+// ashby, teamtailor or workable. These jobs are real, are there as
 // long as they are open, and lead straight to the application.
 var companies = []struct{ tool, id, name string }{
 	// France
@@ -260,9 +260,12 @@ var companies = []struct{ tool, id, name string }{
 	{"teamtailor", "tibber", "Tibber"},
 	// Finance
 	{"ashby", "pleo", "Pleo"},
-	// Japan
-	{"greenhouse", "paypay", "PayPay"},
-	{"lever", "woven-by-toyota", "Woven by Toyota"},
+	// Japan, see also tokyoDev. Looked at and left out for what their employees say:
+	// PayPay (3.4), Woven by Toyota (2.8), SmartNews (3.2), Mujin, Rapyuta Robotics,
+	// Telexistence (2.5) and Treasure Data (3.3).
+	{"workable", "mercari", "Mercari"},
+	{"ashby", "krakentech", "Kraken Technologies"},
+	{"lever", "Autify", "Autify"},
 }
 
 // Companies is how many there are, for the page.
@@ -305,6 +308,9 @@ func companyFeeds() []feed {
 		case "ashby":
 			f.url = "https://api.ashbyhq.com/posting-api/job-board/" + c.id + "?includeCompensation=true"
 			f.parse = func(b []byte) ([]job.Job, error) { return ashby(b, c.name) }
+		case "workable":
+			f.url = "https://apply.workable.com/api/v1/widget/accounts/" + c.id + "?details=true"
+			f.parse = func(b []byte) ([]job.Job, error) { return workable(b, c.name) }
 		case "teamtailor":
 			f.url = "https://" + c.id + ".teamtailor.com/jobs.rss"
 			f.parse = func(b []byte) ([]job.Job, error) { return teamtailor(b, c.name) }
@@ -382,6 +388,42 @@ func greenhouse(b []byte, name string) ([]job.Job, error) {
 			j.Text = job.Text(html.UnescapeString(x.Content))
 		}
 		out = direct(out, j, name, x.URL, x.Location.Name)
+	}
+	return out, nil
+}
+
+// movers say on their career site, not in each offer, that they help people who
+// come to Japan with the visa and the move.
+var movers = []string{"Mercari"}
+
+func workable(b []byte, name string) ([]job.Job, error) {
+	var in struct {
+		Jobs []struct {
+			Title, URL, Country, City, State, Description string
+			Type                                          string `json:"employment_type"`
+			Posted                                        string `json:"published_on"`
+			Remote                                        bool   `json:"telecommuting"`
+		}
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return nil, err
+	}
+	var out []job.Job
+	for _, x := range in.Jobs {
+		var where []string
+		for _, w := range []string{x.City, x.State, x.Country} {
+			if w != "" && !slices.Contains(where, w) {
+				where = append(where, w)
+			}
+		}
+		j := job.Job{Title: x.Title, Type: x.Type, Posted: day(x.Posted), Remote: x.Remote || remote(x.Title)}
+		if job.IT(x.Title) {
+			j.Text = job.Text(x.Description)
+		}
+		if slices.Contains(movers, name) && x.Country == job.Japan && job.Abroad(j.Text) == "" {
+			j.Abroad = job.Helps
+		}
+		out = direct(out, j, name, x.URL, strings.Join(where, ", "))
 	}
 	return out, nil
 }

@@ -34,6 +34,10 @@ type Filter struct {
 	Paid   bool `json:"paid"`
 	// Zone, such as Asia/Tokyo, leaves out jobs that ask for other hours.
 	Zone string `json:"zone"`
+	// Japanese is the most someone knows: none, some, or empty for any. Move only
+	// takes jobs that help with a visa or the move.
+	Japanese string `json:"japanese"`
+	Move     bool   `json:"move"`
 }
 
 // Default is for SRE, platform and DevOps engineers.
@@ -56,6 +60,14 @@ func Default() Filter {
 	}
 }
 
+// ToJapan is for those who want to go there without speaking Japanese yet.
+func ToJapan() Filter {
+	f := Default()
+	f.Titles = append(f.Titles, "cloud platform", "infrastructure", "インフラエンジニア", "クラウドエンジニア", "プラットフォームエンジニア")
+	f.Places, f.Remote, f.Japanese, f.Move = []string{Japan}, false, NoJapanese, true
+	return f
+}
+
 // General are the job sites where anyone posts anything.
 var General = []string{"Himalayas", "EU Remote Jobs", "We Work Remotely", "Remote OK", "Jobicy", "Arbeitnow", "Remotive", "Working Nomads"}
 
@@ -71,7 +83,7 @@ type Preset struct {
 
 // Presets are for other trades in IT.
 func Presets() []Preset {
-	out := []Preset{{"Platform, SRE and DevOps", Default()}}
+	out := []Preset{{"Platform, SRE and DevOps", Default()}, {"Moving to Japan", ToJapan()}}
 	for _, p := range []struct {
 		name           string
 		titles, skills []string
@@ -170,6 +182,9 @@ func (f *Filter) Clean() error {
 	if f.Salary < 0 || f.Salary > 1_000_000 {
 		return errors.New("Check the salary.")
 	}
+	if !slices.Contains([]string{"", NoJapanese, SomeJapanese}, f.Japanese) {
+		return errors.New("Choose how much Japanese the job may need.")
+	}
 	if f.Zone != "" {
 		if _, err := time.LoadLocation(f.Zone); err != nil || f.Zone == "Local" {
 			return errors.New("That time zone isn't known. Use one like Europe/Paris.")
@@ -202,6 +217,9 @@ func (f Filter) Match(j Job, now time.Time) ([]string, bool) {
 	}
 	if (len(f.Levels) > 0 && j.Level != "" && !slices.Contains(f.Levels, j.Level)) ||
 		(len(f.Types) > 0 && j.Type != "" && !slices.Contains(f.Types, j.Type)) {
+		return nil, false
+	}
+	if !j.speaks(f.Japanese) || (f.Move && j.Abroad != Helps) {
 		return nil, false
 	}
 	pay := j.Salary.Euros()

@@ -296,3 +296,31 @@ func TestWanted(t *testing.T) {
 		t.Errorf("%+v", jobs)
 	}
 }
+
+func TestTokyoDev(t *testing.T) {
+	entry := func(title, by, says string) string {
+		return "<entry><published>2026-12-10T12:57:20+09:00</published><link href=\"https://www.tokyodev.com/companies/x/jobs/y\"/><title>" + title + " at " + by +
+			"</title><summary>" + by + " is hiring a " + title + ". " + says + "</summary><author><name>" + by + "</name></author></entry>"
+	}
+	got, err := tokyoDev([]byte(`<feed xmlns="http://www.w3.org/2005/Atom">` +
+		entry("Platform Engineer", "HENNGE", "Apply from abroad. No Japanese required. Partially remote ¥8M ~ ¥10.5M") +
+		entry("Security Engineer", "Money Forward", "Residency in Japan required. Fluent required. Fully remote") +
+		entry("Platform Engineer", "PayPay", "Apply from abroad. No Japanese required.") + "</feed>"))
+	if err != nil || len(got) != 2 {
+		t.Fatal(len(got), err)
+	}
+	if j := got[0]; j.Abroad != job.Helps || j.Japanese != job.NoJapanese || j.Remote || j.Salary.Max != 10_500_000 || j.Title != "Platform Engineer" {
+		t.Errorf("%+v", j)
+	}
+	if j := got[1]; j.Abroad != job.Refuse || j.Japanese != job.GoodJapanese || !j.Remote {
+		t.Errorf("%+v", j)
+	}
+}
+
+func TestWorkable(t *testing.T) {
+	got, err := workable([]byte(`{"jobs":[{"title":"Platform Engineer","url":"https://apply.workable.com/j/1","country":"Japan","city":"Minato","state":"Tokyo",
+		"published_on":"2026-12-01","employment_type":"Full-time","description":"<p>English: Independent (CEFR-B2)</p>"}]}`), "Mercari")
+	if err != nil || len(got) != 1 || got[0].Abroad != job.Helps || got[0].Where != "Minato, Tokyo, Japan" || !slices.Contains(got[0].Places, job.Japan) {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

@@ -4,11 +4,12 @@ Searching bots for jobs. Each bot has its own filter and its own Discord channel
 what it finds ends up there as messages.
 
 - **Filter** on job titles, skills, words to leave out, countries and regions,
-  remote or towns for office jobs, level, contract, salary and time zone. The page shows what it finds
+  remote or towns for office jobs, level, contract, salary, time zone, help with a
+  visa or the move, and how much Japanese is needed. The page shows what it finds
   while you type.
 - **Discord**: as jobs come, or once a day. Every job is posted once, even when
   several sites have it.
-- Filters to start from: platform, software, security, data, systems and support.
+- Filters to start from: platform, moving to Japan, software, security, data, systems and support.
 - The first bot, for SRE, platform and DevOps engineers, is there from the start.
 - Everyone with an account has their own bots. Admins share those of the team.
 
@@ -23,6 +24,8 @@ what it finds ends up there as messages.
 - **General job sites**, only for bots that ask for them: Himalayas, EU Remote Jobs, We Work Remotely, Remote OK, Jobicy,
   Arbeitnow, Remotive and Working Nomads, through their API or feed.
 - **Hacker News**: the month's "Who is hiring?", often startups.
+- **TokyoDev**: jobs in Japan for people from abroad, only at companies whose
+  employees rate them well.
 - **SwissDevJobs**: IT jobs in Switzerland, with their salary.
 
 They are named and linked to. The app reads each a few times a day. It doesn't

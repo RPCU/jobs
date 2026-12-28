@@ -306,3 +306,74 @@ func TestPayInText(t *testing.T) {
 		t.Errorf("%v %v", j.Salary, j.Stack)
 	}
 }
+
+// Lines of real offers.
+func TestJapanese(t *testing.T) {
+	for text, want := range map[string]string{
+		"No Japanese required.": NoJapanese,
+		"Minimum Requirements\n- Native Level Japanese and Business Level English":                 GoodJapanese,
+		"• 日本語：Independent (CEFR - B2)":                                                            GoodJapanese,
+		"• 日本語： Proficient (CEFR - C2) 必須":                                                         GoodJapanese,
+		"• Business-level English skills or Japanese skills":                                       NoJapanese,
+		"English or Japanese: Independent (CEFR-B2)":                                               NoJapanese,
+		"• Effective communication skills in both Japanese and English.":                           SomeJapanese,
+		"Conversational Japanese is needed":                                                        SomeJapanese,
+		"Preferred Qualifications\n• Business-level Japanese communication skills.":                NoJapanese,
+		"Japanese skills are a plus":                                                               NoJapanese,
+		"JD in Japanese follows. We work with the Japanese government and offer Japanese lessons.": "",
+		"A globally diverse group with a wide range of Japanese and English proficiency levels":    "",
+		"We run Kubernetes.": "",
+		strings.Repeat("私たちはプラットフォームを作っています。", 20): GoodJapanese,
+	} {
+		if got := Japanese(text); got != want {
+			t.Errorf("%q: %q, not %q", text, got, want)
+		}
+	}
+	for text, want := range map[string]string{
+		"VISA sponsor + Relocation support":                                                  Helps,
+		"Visa sponsorship and overseas relocation support available for eligible candidates": Helps,
+		"For those who live overseas, we will provide Visa support":                          Helps,
+		"we offer relocation assistance to new employees":                                    Helps,
+		"we are unable to offer visa sponsorship for this position":                          Refuse,
+		"Applicants must have the right to work in Japan":                                    Refuse,
+		"Residency in Japan required":                                                        Refuse,
+		"We can not sponsor visas at this time":                                              Refuse,
+		"Pay with Visa or Mastercard":                                                        "",
+	} {
+		if got := Abroad(text); got != want {
+			t.Errorf("%q: %q, not %q", text, got, want)
+		}
+	}
+}
+
+func TestToJapan(t *testing.T) {
+	f := ToJapan()
+	if err := f.Clean(); err != nil {
+		t.Fatal(err)
+	}
+	j := Job{Title: "Senior Platform Engineer", Links: []Link{{Source: "Mercari careers"}}, Places: []string{Japan}, Abroad: Helps, Japanese: NoJapanese}
+	fits := func(j Job) bool { _, ok := f.Match(j, time.Now()); return ok }
+	if !fits(j) {
+		t.Fatal("this is the one")
+	}
+	for name, change := range map[string]func(*Job){
+		"Japanese":     func(j *Job) { j.Japanese = SomeJapanese },
+		"no visa":      func(j *Job) { j.Abroad = Refuse },
+		"visa unknown": func(j *Job) { j.Abroad = "" },
+		"in France":    func(j *Job) { j.Places = []string{"France"} },
+	} {
+		x := j
+		change(&x)
+		if fits(x) {
+			t.Error(name)
+		}
+	}
+	j.Japanese = ""
+	if !fits(j) {
+		t.Error("what isn't said doesn't leave it out")
+	}
+	f.Japanese = "fluent"
+	if f.Clean() == nil {
+		t.Error("not one of the choices")
+	}
+}

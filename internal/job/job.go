@@ -37,8 +37,11 @@ type Job struct {
 	Type   string    `json:"type"`  // one of Types, or empty
 	Salary Salary    `json:"salary"`
 	Stack  []string  `json:"stack,omitempty"` // tools and languages in the text
-	Posted time.Time `json:"posted"`
-	Until  time.Time `json:"until,omitzero"`
+	// Japanese is how much of it the job needs, Abroad if it helps people to move.
+	Japanese string    `json:"japanese,omitempty"`
+	Abroad   string    `json:"abroad,omitempty"`
+	Posted   time.Time `json:"posted"`
+	Until    time.Time `json:"until,omitzero"`
 	// Direct is from the company itself: open as long as it is on its list.
 	Direct bool   `json:"direct,omitempty"`
 	Text   string `json:"text,omitempty"`
@@ -70,6 +73,7 @@ func (j *Job) Finish() {
 	if j.Type == "" && (Has(Norm(j.Title), "intern") || Has(Norm(j.Title), "internship")) {
 		j.Type = "internship"
 	}
+	j.far()
 	// From the whole text too: what it pays is often at the end.
 	j.Stack = Stack(j.Text)
 	if j.Salary.Max == 0 {
@@ -160,6 +164,7 @@ func Merge(a, b Job) Job {
 		a.Zones = slices.Compact(slices.Sorted(slices.Values(slices.Concat(a.Zones, b.Zones))))
 	}
 	a.Level, a.Type = cmp.Or(a.Level, b.Level), cmp.Or(a.Type, b.Type)
+	a.Japanese, a.Abroad = cmp.Or(a.Japanese, b.Japanese), cmp.Or(a.Abroad, b.Abroad)
 	if a.Salary.Max == 0 {
 		a.Salary = b.Salary
 	}

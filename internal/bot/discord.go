@@ -124,6 +124,23 @@ const (
 	longest   = 900 // characters of a job, see perPost
 )
 
+// far is what counts for someone who moves: the visa, and the language.
+func far(j job.Job) string {
+	var out []string
+	switch j.Abroad {
+	case job.Helps:
+		out = append(out, "✈️ Helps with a visa or the move")
+	case job.Refuse:
+		out = append(out, "✈️ No visa: only for people who may already work there")
+	}
+	if s := map[string]string{job.NoJapanese: "not required", job.SomeJapanese: "conversational", job.GoodJapanese: "business or fluent"}[j.Japanese]; s != "" {
+		out = append(out, "🗣️ **Japanese:** "+s)
+	} else if slices.Contains(j.Places, job.Japan) && !j.Remote {
+		out = append(out, "🗣️ **Japanese:** not said")
+	}
+	return strings.Join(out, " · ")
+}
+
 func (h Hit) embed() embed {
 	first := []string{}
 	if h.Company != "" {
@@ -141,6 +158,9 @@ func (h Hit) embed() embed {
 		}
 	}
 	lines = append(lines, strings.Join(about, " · "))
+	if s := far(h.Job); s != "" {
+		lines = append(lines, s)
+	}
 	if t := h.tools(); len(t) > 0 {
 		more := ""
 		if len(t) > mostTools {

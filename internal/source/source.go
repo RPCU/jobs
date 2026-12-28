@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +40,7 @@ var Sites = []struct {
 	{"Remotive", "https://remotive.com"},
 	{"Working Nomads", "https://www.workingnomads.com"},
 	{"SwissDevJobs", "https://swissdevjobs.ch"},
+	{"TokyoDev", "https://www.tokyodev.com"},
 	{"Hacker News", "https://news.ycombinator.com/submitted?id=whoishiring"},
 }
 
@@ -55,6 +58,7 @@ var fixed = []feed{
 	{source: "Remotive", url: "https://remotive.com/api/remote-jobs", every: 8 * time.Hour, parse: remotive},
 	{source: "Working Nomads", url: "https://www.workingnomads.com/api/exposed_jobs/", every: 6 * time.Hour, parse: workingNomads},
 	{source: "SwissDevJobs", url: "https://swissdevjobs.ch/job_feed.xml", every: 6 * time.Hour, parse: swissDev},
+	{source: "TokyoDev", url: "https://www.tokyodev.com/jobs/atom.xml", every: 6 * time.Hour, parse: tokyoDev},
 	hackerNewsFeed,
 }
 
@@ -200,7 +204,7 @@ func himalayas(b []byte) ([]job.Job, error) {
 }
 
 func day(s string) time.Time {
-	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", time.RFC1123Z, time.RFC1123, "2006-01-02 15:04:05", "02.01.2006"} {
+	for _, layout := range []string{time.RFC3339, "2006-01-02T15:04:05", time.RFC1123Z, time.RFC1123, "2006-01-02 15:04:05", "02.01.2006", time.DateOnly} {
 		if t, err := time.Parse(layout, strings.TrimSpace(s)); err == nil {
 			return t.UTC()
 		}
@@ -492,3 +496,62 @@ func euRemote(b []byte) ([]job.Job, error) {
 var errStatus = errors.New("the site refused")
 
 func statusError(code int) error { return fmt.Errorf("%w: %d", errStatus, code) }
+
+// tokyoDevCompanies are those on TokyoDev that were looked at as the others in
+// companies were. It has more, some of them known for long hours.
+var tokyoDevCompanies = []string{"Money Forward", "HENNGE", "Mercari", "Autify", "Octopus Energy", "Kraken", "Kraken Technologies", "Two Sigma"}
+
+var yen = regexp.MustCompile(`¥([\d.]+)M(?: ~ ¥([\d.]+)M)?`)
+
+// tokyoDev has jobs in Japan for people who come from abroad. Its feed says for
+// each how much Japanese it needs, and if one can apply from another country.
+func tokyoDev(b []byte) ([]job.Job, error) {
+	var in struct {
+		Entries []struct {
+			Title     string `xml:"title"`
+			Published string `xml:"published"`
+			Summary   string `xml:"summary"`
+			Author    string `xml:"author>name"`
+			Link      struct {
+				URL string `xml:"href,attr"`
+			} `xml:"link"`
+		} `xml:"entry"`
+	}
+	if err := xml.Unmarshal(b, &in); err != nil {
+		return nil, err
+	}
+	var out []job.Job
+	for _, x := range in.Entries {
+		title := strings.TrimSuffix(x.Title, " at "+x.Author)
+		if !slices.Contains(tokyoDevCompanies, x.Author) || !job.IT(title) {
+			continue
+		}
+		// What comes after the title, which may have these words too.
+		_, says, _ := strings.Cut(x.Summary, title+". ")
+		j := job.Job{
+			Title: title, Company: x.Author, Places: []string{job.Japan}, Where: job.Japan, Posted: day(x.Published),
+			Remote: strings.Contains(says, "Fully remote"),
+		}
+		switch {
+		case strings.Contains(says, "No Japanese required"):
+			j.Japanese = job.NoJapanese
+		case strings.Contains(says, "Basic required"), strings.Contains(says, "Conversational required"):
+			j.Japanese = job.SomeJapanese
+		case strings.Contains(says, "Business required"), strings.Contains(says, "Fluent required"):
+			j.Japanese = job.GoodJapanese
+		}
+		switch {
+		case strings.Contains(says, "Apply from abroad"):
+			j.Abroad = job.Helps
+		case strings.Contains(says, "Residency in Japan required"):
+			j.Abroad = job.Refuse
+		}
+		if m := yen.FindStringSubmatch(says); m != nil {
+			low, _ := strconv.ParseFloat(m[1], 64)
+			high, _ := strconv.ParseFloat(m[2], 64)
+			j.Salary = job.Pay(low*1e6, high*1e6, "JPY", "year")
+		}
+		out = add(out, j, "TokyoDev", x.Link.URL, "tokyodev.com")
+	}
+	return out, nil
+}
