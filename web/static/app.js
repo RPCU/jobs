@@ -280,7 +280,7 @@ function edit(b, discord, preset) {
     el('label', { class: 'check' }, i.remote, 'Remote jobs only: leaves out offices, hybrid ones and those that don’t say'),
     el('label', { class: 'check' }, i.move, 'Only jobs that help with a visa or the move'),
     field('Japanese, for jobs in Japan', i.japanese, 'Taken from what the job asks for. Jobs that don’t say it are kept.'),
-    group('Towns, for office jobs', towns.node, 'Only used when the box above isn’t ticked. For example Paris or Tokyo.'),
+    group('Towns, for office jobs', towns.node, 'Only for jobs that aren’t remote. For example Paris or Tokyo.'),
     el('label', { class: 'check' }, i.general, 'Also search general job sites: more jobs, but less carefully chosen'),
     group('Skills', skills.node, 'Looked for in the whole job offer.'),
     field('How many of these skills at least', i.min),
