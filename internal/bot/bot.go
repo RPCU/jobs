@@ -162,12 +162,14 @@ func Hits(f job.Filter, jobs []job.Job, now time.Time) []Hit {
 		if !ok {
 			continue
 		}
-		// One job may be there twice, in an office and remote.
+		// One job may be there twice: in two towns, an office and remote, or on two
+		// sites. Only the offers that fit count, for its towns and its date.
 		key := j.Key()
 		if i, ok := at[key]; ok {
 			if j.Remote && !out[i].Remote {
-				out[i] = Hit{j, skills}
+				out[i].Skills = skills
 			}
+			out[i].Job = job.Join(out[i].Job, j)
 			continue
 		}
 		at[key] = len(out)
@@ -177,11 +179,14 @@ func Hits(f job.Filter, jobs []job.Job, now time.Time) []Hit {
 		out = append(out, Hit{j, skills})
 	}
 	// A site that doesn't tell the company: most likely the same as another's.
-	return slices.DeleteFunc(out, func(h Hit) bool { return h.Company == "" && named[h.Name()] })
+	out = slices.DeleteFunc(out, func(h Hit) bool { return h.Company == "" && named[h.Name()] })
+	slices.SortStableFunc(out, func(x, y Hit) int { return y.Posted.Compare(x.Posted) })
+	return out
 }
 
 const (
 	fresh     = 7 * 24 * time.Hour  // older ones are only on the page, until asked for
+	again     = 30 * 24 * time.Hour // before the same job at the same company is news
 	freshOwn  = 30 * 24 * time.Hour // of a company's own list: they stay open for longer
 	clickPost = 10                  // older ones, on a click
 	firstPost = 5
@@ -203,11 +208,24 @@ func (b Bot) ready(now time.Time, zone *time.Location) bool {
 	return now.Sub(b.Last) >= pace
 }
 
+// knows tells whether a job was told already. A company that opens the same one
+// again is news, but not soon after it was in a message: that is one more town.
+func (b Bot) knows(h Hit) bool {
+	told, ok := b.Told[h.Key()]
+	if !ok {
+		return false
+	}
+	if sent, ok := b.Sent[h.Key()]; ok {
+		told = sent.Add(again)
+	}
+	return !h.Direct || !h.Posted.After(told)
+}
+
 // news are the jobs to post now. All of them count as told then: more says how
 // many are only on the page.
 func (b Bot) news(jobs []job.Job, now time.Time) (post []Hit, more int, told []string) {
 	for _, h := range Hits(b.Filter, jobs, now) {
-		if _, ok := b.Told[h.Key()]; ok {
+		if b.knows(h) {
 			continue
 		}
 		told = append(told, h.Key())
@@ -233,14 +251,22 @@ func (b Bot) news(jobs []job.Job, now time.Time) (post []Hit, more int, told []s
 	return post, more, told
 }
 
-// older are open jobs that never went out, the best ones first: for a click when
-// there is nothing new.
+// older are open jobs that never went out, those of the last month and then the
+// best ones first: for a click when there is nothing new.
 func (b Bot) older(jobs []job.Job, now time.Time) []Hit {
 	out := slices.DeleteFunc(Hits(b.Filter, jobs, now), func(h Hit) bool {
 		_, ok := b.Sent[h.Key()]
 		return ok
 	})
-	slices.SortStableFunc(out, func(x, y Hit) int { return cmp.Compare(len(y.Skills), len(x.Skills)) })
+	old := func(h Hit) int {
+		if now.Sub(h.Posted) < freshOwn {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(out, func(x, y Hit) int {
+		return cmp.Or(cmp.Compare(old(x), old(y)), cmp.Compare(len(y.Skills), len(x.Skills)))
+	})
 	return out[:min(len(out), clickPost)]
 }
 

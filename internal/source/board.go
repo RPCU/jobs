@@ -59,7 +59,7 @@ type kept struct {
 
 // rules is how jobs are understood. After a change everything is read again, with
 // the jobs from before still there meanwhile.
-const rules = 2
+const rules = 3
 
 type header struct {
 	Rules int                  `json:"rules"`
@@ -107,6 +107,9 @@ func load(path string) (kept, error) {
 		} else if err != nil {
 			return k, err
 		}
+		if h.Rules != rules && j.Direct {
+			j.Finish() // its ID was made in another way
+		}
 		k.Jobs[j.ID] = j
 	}
 }
@@ -150,7 +153,7 @@ func (b *Board) Put(list []job.Job) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, j := range list {
-		if old, ok := b.jobs[j.ID]; ok {
+		if old, ok := b.jobs[j.ID]; ok && !j.Direct { // a company's own page is right as it is now
 			j = job.Merge(old, j)
 		}
 		b.jobs[j.ID] = j

@@ -25,8 +25,10 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
   only `Remote` if it says so, and "junior" alone wants jobs that say it.
 - `rules` in `board.go`: raise it when what is read from an offer changes. The
   jobs stay, and everything is read again.
-- `Job.Key` tells whether two are the same job; the ID also has office or remote.
-  `Told` has keys.
+- `Job.Key` tells whether two are the same job; the ID also has office or remote,
+  and the address for a company's own openings. `Told` has keys.
+- Openings with one title are joined in `bot.Hits`, after the filter: joined earlier,
+  a new opening gets the date and the towns of an old one, and nobody sees it.
 - No consultancies (`Job.Consulting`), the user doesn't want them. The rest of what
   the companies were chosen by is in `company.go`.
 - Before adding a company, look at its feed: some names belong to another company,

@@ -59,6 +59,10 @@ func (j *Job) Finish() {
 		// Kept apart: an office in Paris and remote in the US aren't remote in Paris.
 		j.ID += "-office"
 	}
+	if j.Direct && len(j.Links) > 0 {
+		// Each opening of a company's own list: they have their own town and date.
+		j.ID += "-" + hash(j.Links[0].URL)[:8]
+	}
 	// A "Staff Engineer" is often filed under senior.
 	j.Level = cmp.Or(level(j.Title), j.Level, asked(j.Text)) // before the text is cut
 	j.Type = kind(j.Type)
@@ -162,6 +166,26 @@ func Merge(a, b Job) Job {
 	if a.Until.IsZero() || (!b.Until.IsZero() && b.Until.After(a.Until)) {
 		a.Until = b.Until
 	}
+	return a
+}
+
+// Join puts two offers with the same Key into one that someone looks at. Two
+// openings at a company are as new as the last one; a job site may show an old
+// opening as new, so the company's own date counts.
+func Join(a, b Job) Job {
+	posted := a.Posted
+	switch {
+	case a.Direct && b.Direct && b.Posted.After(posted), b.Direct && !a.Direct:
+		posted = b.Posted
+	case !a.Direct && !b.Direct && b.Posted.Before(posted):
+		posted = b.Posted
+	}
+	if a.Remote == b.Remote {
+		a = Merge(a, b)
+	} else if b.Remote { // kept apart, see Finish
+		a = b
+	}
+	a.Posted = posted
 	return a
 }
 

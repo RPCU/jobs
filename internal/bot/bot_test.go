@@ -273,3 +273,74 @@ func TestFile(t *testing.T) {
 		t.Errorf("a deleted bot is back: %v", err)
 	}
 }
+
+func TestOpeningsWithOneTitle(t *testing.T) {
+	now := time.Now()
+	day := 24 * time.Hour
+	opening := func(where, place, url string, age time.Duration) job.Job {
+		j := job.Job{
+			Title: "SRE", Company: "Acme", Direct: true, Where: where, Places: []string{place}, Posted: now.Add(-age),
+			Links: []job.Link{{Source: "Acme careers", URL: "https://acme.test/" + url}},
+		}
+		j.Finish()
+		return j
+	}
+	old, paris, lyon, pune := opening(
+		"Paris",
+		"France",
+		"1",
+		300*day,
+	), opening(
+		"Paris",
+		"France",
+		"2",
+		3*day,
+	), opening(
+		"Lyon",
+		"France",
+		"3",
+		5*day,
+	), opening(
+		"Pune",
+		"India",
+		"4",
+		day,
+	)
+	if old.ID == paris.ID || old.Key() != paris.Key() {
+		t.Fatal("openings must be kept apart, as one job")
+	}
+	f := job.Filter{Titles: []string{"sre"}, Places: []string{"France"}}
+	hits := Hits(f, []job.Job{pune, paris, lyon, old}, now)
+	if len(hits) != 1 || !hits[0].Posted.Equal(paris.Posted) || strings.Contains(hits[0].Where, "Pune") || !strings.Contains(hits[0].Where, "Lyon") {
+		t.Fatalf("%+v", hits)
+	}
+	// A job site shows it as new: the company knows better.
+	site := job.Job{
+		Title:   "SRE",
+		Company: "Acme",
+		Where:   "France",
+		Places:  []string{"France"},
+		Posted:  now,
+		Links:   []job.Link{{Source: "Site", URL: "https://site.test/1"}},
+	}
+	site.Finish()
+	if hits = Hits(f, []job.Job{site, old}, now); len(hits) != 1 || !hits[0].Posted.Equal(old.Posted) || hits[0].Links[0].Source != "Acme careers" {
+		t.Fatalf("%+v", hits)
+	}
+
+	b := Bot{Filter: f, Told: map[string]time.Time{old.Key(): now.Add(-10 * day)}}
+	if post, _, _ := b.news([]job.Job{old}, now); len(post) != 0 {
+		t.Error("told already")
+	}
+	if post, _, _ := b.news([]job.Job{paris, old}, now); len(post) != 1 {
+		t.Error("a new opening is news when the old one never was in a message")
+	}
+	b.Sent = map[string]time.Time{old.Key(): now.Add(-10 * day)}
+	if post, _, _ := b.news([]job.Job{paris, old}, now); len(post) != 0 {
+		t.Error("the same job twice in ten days")
+	}
+	b.Sent[old.Key()] = now.Add(-60 * day)
+	if post, _, _ := b.news([]job.Job{paris, old}, now); len(post) != 1 {
+		t.Error("open again after two months")
+	}
+}
