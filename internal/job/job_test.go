@@ -314,6 +314,8 @@ func TestJapanese(t *testing.T) {
 		"Minimum Requirements\n- Native Level Japanese and Business Level English":                 GoodJapanese,
 		"• 日本語：Independent (CEFR - B2)":                                                            GoodJapanese,
 		"• 日本語： Proficient (CEFR - C2) 必須":                                                         GoodJapanese,
+		"Japanese: Independent (CEFR - B2) (optional)":                                             NoJapanese,
+		"• Fluency in Japanese is good-to-have.":                                                   NoJapanese,
 		"• Business-level English skills or Japanese skills":                                       NoJapanese,
 		"English or Japanese: Independent (CEFR-B2)":                                               NoJapanese,
 		"• Effective communication skills in both Japanese and English.":                           SomeJapanese,

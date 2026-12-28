@@ -59,7 +59,7 @@ type kept struct {
 
 // rules is how jobs are understood. After a change everything is read again, with
 // the jobs from before still there meanwhile.
-const rules = 5
+const rules = 6
 
 type header struct {
 	Rules int                  `json:"rules"`
@@ -320,11 +320,48 @@ func (b *Board) fetch(ctx context.Context, f feed) ([]job.Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	if f.pages != nil {
+		return b.each(ctx, f, f.pages(body))
+	}
 	list, err := f.parse(body)
 	if err != nil {
 		return nil, fmt.Errorf("understand the answer: %w", err)
 	}
 	return list, nil
+}
+
+// each reads the pages that have one job each. One that can't be understood
+// doesn't take the others with it.
+func (b *Board) each(ctx context.Context, f feed, pages []string) ([]job.Job, error) {
+	var out []job.Job
+	var last error
+	good := 0
+	for _, p := range pages {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(b.pause):
+		}
+		body, err := b.get(ctx, p)
+		if errors.Is(err, errGone) {
+			continue // closed since
+		}
+		if err != nil {
+			return nil, err
+		}
+		list, err := f.parse(body)
+		if err != nil {
+			last = err
+			b.Log.Warn("read a job's page", "source", f.source, "error", err)
+			continue
+		}
+		good++
+		out = append(out, list...)
+	}
+	if good == 0 && last != nil {
+		return nil, fmt.Errorf("understand the answer: %w", last)
+	}
+	return out, nil
 }
 
 func (b *Board) get(ctx context.Context, address string) ([]byte, error) {

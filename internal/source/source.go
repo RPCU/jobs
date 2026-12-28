@@ -7,6 +7,8 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"html"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -24,6 +26,8 @@ type feed struct {
 	parse       func([]byte) ([]job.Job, error)
 	// follow, if set, finds in the answer the address that has the jobs.
 	follow func([]byte) string
+	// pages, if set, finds the addresses that have one job each, for parse.
+	pages func([]byte) []string
 }
 
 // Sites are the sources, to credit them on the page.
@@ -58,7 +62,6 @@ var fixed = []feed{
 	{source: "Remotive", url: "https://remotive.com/api/remote-jobs", every: 8 * time.Hour, parse: remotive},
 	{source: "Working Nomads", url: "https://www.workingnomads.com/api/exposed_jobs/", every: 6 * time.Hour, parse: workingNomads},
 	{source: "SwissDevJobs", url: "https://swissdevjobs.ch/job_feed.xml", every: 6 * time.Hour, parse: swissDev},
-	{source: "TokyoDev", url: "https://www.tokyodev.com/jobs/atom.xml", every: 6 * time.Hour, parse: tokyoDev},
 	hackerNewsFeed,
 }
 
@@ -84,7 +87,7 @@ func feeds(filters []job.Filter) []feed {
 		each = append(each, list)
 		longest = max(longest, len(list))
 	}
-	out := companyFeeds()
+	out := append(companyFeeds(), tokyoDevFeeds()...)
 	for _, f := range fixed {
 		if general || !slices.Contains(job.General, f.source) {
 			out = append(out, f)
@@ -495,63 +498,98 @@ func euRemote(b []byte) ([]job.Job, error) {
 
 var errStatus = errors.New("the site refused")
 
-func statusError(code int) error { return fmt.Errorf("%w: %d", errStatus, code) }
+// errGone is a page that isn't there anymore.
+var errGone = fmt.Errorf("%w: 404", errStatus)
+
+func statusError(code int) error {
+	if code == http.StatusNotFound {
+		return errGone
+	}
+	return fmt.Errorf("%w: %d", errStatus, code)
+}
 
 // tokyoDevCompanies are those on TokyoDev that were looked at as the others in
-// companies were. It has more, some of them known for long hours.
-var tokyoDevCompanies = []string{"Money Forward", "HENNGE", "Mercari", "Autify", "Octopus Energy", "Kraken", "Kraken Technologies", "Two Sigma"}
+// companies were, as in its addresses. It has more, some known for long hours.
+var tokyoDevCompanies = []string{"moneyforward", "hennge", "mercari", "autify", "octopus-energy", "kraken", "two-sigma"}
 
-var yen = regexp.MustCompile(`¥([\d.]+)M(?: ~ ¥([\d.]+)M)?`)
+var (
+	yen          = regexp.MustCompile(`¥([\d.]+)M(?: ~ ¥([\d.]+)M)?`)
+	tokyoDevLink = regexp.MustCompile(`<a [^>]*href="(/companies/[a-z0-9-]+/jobs/[\w-]+)"[^>]*>([^<]+)</a>`)
+	tokyoDevSays = regexp.MustCompile(`<meta name="description" content="([^"]*)"`)
+	canonical    = regexp.MustCompile(`<link rel="canonical" href="([^"]+)"`)
+	linkedData   = regexp.MustCompile(`(?s)<script[^>]*application/ld\+json[^>]*>(.*?)</script>`)
+)
 
-// tokyoDev has jobs in Japan for people who come from abroad. Its feed says for
-// each how much Japanese it needs, and if one can apply from another country.
+// tokyoDevFeeds are the companies' pages: its feed only has the newest jobs of
+// all companies, and most open ones are older.
+func tokyoDevFeeds() []feed {
+	var out []feed
+	for _, c := range tokyoDevCompanies {
+		out = append(out, feed{
+			source: "TokyoDev", url: "https://www.tokyodev.com/companies/" + c, every: 12 * time.Hour, pages: tokyoDevPages, parse: tokyoDev,
+		})
+	}
+	return out
+}
+
+// tokyoDevPages are the jobs in IT on a company's page.
+func tokyoDevPages(b []byte) []string {
+	var out []string
+	for _, m := range tokyoDevLink.FindAllSubmatch(b, -1) {
+		if u := "https://www.tokyodev.com" + string(m[1]); job.IT(html.UnescapeString(string(m[2]))) && !slices.Contains(out, u) {
+			out = append(out, u)
+		}
+	}
+	return out
+}
+
+// tokyoDev reads the page of a job in Japan for people who come from abroad. It
+// says how much Japanese it needs, and if one can apply from another country.
 func tokyoDev(b []byte) ([]job.Job, error) {
 	var in struct {
-		Entries []struct {
-			Title     string `xml:"title"`
-			Published string `xml:"published"`
-			Summary   string `xml:"summary"`
-			Author    string `xml:"author>name"`
-			Link      struct {
-				URL string `xml:"href,attr"`
-			} `xml:"link"`
-		} `xml:"entry"`
+		Type        string `json:"@type"`
+		Title       string `json:"title"`
+		Description string `json:"description"`
+		Posted      string `json:"datePosted"`
+		Company     struct {
+			Name string `json:"name"`
+		} `json:"hiringOrganization"`
 	}
-	if err := xml.Unmarshal(b, &in); err != nil {
-		return nil, err
+	for _, m := range linkedData.FindAllSubmatch(b, -1) {
+		if json.Unmarshal(m[1], &in) == nil && in.Type == "JobPosting" {
+			break
+		}
 	}
-	var out []job.Job
-	for _, x := range in.Entries {
-		title := strings.TrimSuffix(x.Title, " at "+x.Author)
-		if !slices.Contains(tokyoDevCompanies, x.Author) || !job.IT(title) {
-			continue
-		}
-		// What comes after the title, which may have these words too.
-		_, says, _ := strings.Cut(x.Summary, title+". ")
-		j := job.Job{
-			Title: title, Company: x.Author, Places: []string{job.Japan}, Where: job.Japan, Posted: day(x.Published),
-			Remote: strings.Contains(says, "Fully remote"),
-		}
-		switch {
-		case strings.Contains(says, "No Japanese required"):
-			j.Japanese = job.NoJapanese
-		case strings.Contains(says, "Basic required"), strings.Contains(says, "Conversational required"):
-			j.Japanese = job.SomeJapanese
-		case strings.Contains(says, "Business required"), strings.Contains(says, "Fluent required"):
-			j.Japanese = job.GoodJapanese
-		}
-		switch {
-		case strings.Contains(says, "Apply from abroad"):
-			j.Abroad = job.Helps
-		case strings.Contains(says, "Residency in Japan required"):
-			j.Abroad = job.Refuse
-		}
-		if m := yen.FindStringSubmatch(says); m != nil {
-			low, _ := strconv.ParseFloat(m[1], 64)
-			high, _ := strconv.ParseFloat(m[2], 64)
-			j.Salary = job.Pay(low*1e6, high*1e6, "JPY", "year")
-		}
-		out = add(out, j, "TokyoDev", x.Link.URL, "tokyodev.com")
+	m, address := tokyoDevSays.FindSubmatch(b), canonical.FindSubmatch(b)
+	if in.Type != "JobPosting" || m == nil || address == nil {
+		return nil, errors.New("the page doesn't describe a job")
 	}
-	return out, nil
+	// What comes after the title, which may have these words too.
+	_, says, _ := strings.Cut(html.UnescapeString(string(m[1])), in.Title+". ")
+	j := job.Job{
+		Title: in.Title, Company: in.Company.Name, Places: []string{job.Japan}, Where: job.Japan, Posted: day(in.Posted), Text: job.Text(in.Description),
+		Remote: strings.Contains(says, "Fully remote"),
+		// Open as long as it is on the company's page, as on its own.
+		Direct: true, Until: time.Now().Add(open),
+	}
+	switch {
+	case strings.Contains(says, "No Japanese required"):
+		j.Japanese = job.NoJapanese
+	case strings.Contains(says, "Basic required"), strings.Contains(says, "Conversational required"):
+		j.Japanese = job.SomeJapanese
+	case strings.Contains(says, "Business required"), strings.Contains(says, "Fluent required"):
+		j.Japanese = job.GoodJapanese
+	}
+	switch {
+	case strings.Contains(says, "Apply from abroad"):
+		j.Abroad = job.Helps
+	case strings.Contains(says, "Residency in Japan required"):
+		j.Abroad = job.Refuse
+	}
+	if m := yen.FindStringSubmatch(says); m != nil {
+		low, _ := strconv.ParseFloat(m[1], 64)
+		high, _ := strconv.ParseFloat(m[2], 64)
+		j.Salary = job.Pay(low*1e6, high*1e6, "JPY", "year")
+	}
+	return add(nil, j, "TokyoDev", html.UnescapeString(string(address[1])), "tokyodev.com"), nil
 }

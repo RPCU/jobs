@@ -177,7 +177,7 @@ func TestSearches(t *testing.T) {
 	long.Places = []string{"France", "Germany", "Spain", "Italy", "Poland", "Sweden", "Norway", "Japan"}
 	list := feeds([]job.Filter{long, short, short})
 	last := list[len(list)-1].url
-	if len(list) != len(fixed)+len(companies)+maxSearches || !strings.Contains(last, "&country=") {
+	if len(list) != len(fixed)+len(companies)+len(tokyoDevCompanies)+maxSearches || !strings.Contains(last, "&country=") {
 		t.Errorf("%d %s", len(list), last)
 	}
 	found := 0
@@ -298,22 +298,31 @@ func TestWanted(t *testing.T) {
 }
 
 func TestTokyoDev(t *testing.T) {
-	entry := func(title, by, says string) string {
-		return "<entry><published>2026-12-10T12:57:20+09:00</published><link href=\"https://www.tokyodev.com/companies/x/jobs/y\"/><title>" + title + " at " + by +
-			"</title><summary>" + by + " is hiring a " + title + ". " + says + "</summary><author><name>" + by + "</name></author></entry>"
+	page := func(title, by, says string) []byte {
+		return []byte(`<title>x</title><meta name="description" content="` + by + ` is hiring a ` + title + `. ` + says + `">
+<link rel="canonical" href="https://www.tokyodev.com/companies/x/jobs/y"><script type="application/ld+json">{"@type":"BreadcrumbList"}</script>
+<script type="application/ld+json">{"@type":"JobPosting","title":"` + strings.ReplaceAll(title, "&amp;", "&") + `","datePosted":"2026-10-01T18:21:58.375+09:00",
+"description":"<p>Kubernetes</p><p>Conversational Japanese</p>","hiringOrganization":{"@type":"Organization","name":"` + by + `"}}</script>`)
 	}
-	got, err := tokyoDev([]byte(`<feed xmlns="http://www.w3.org/2005/Atom">` +
-		entry("Platform Engineer", "HENNGE", "Apply from abroad. No Japanese required. Partially remote ¥8M ~ ¥10.5M") +
-		entry("Security Engineer", "Money Forward", "Residency in Japan required. Fluent required. Fully remote") +
-		entry("Platform Engineer", "PayPay", "Apply from abroad. No Japanese required.") + "</feed>"))
-	if err != nil || len(got) != 2 {
+	got, err := tokyoDev(page("Platform Engineer (Kubernetes &amp; AWS)", "HENNGE", "Apply from abroad. No Japanese required. Partially remote ¥8M ~ ¥10.5M"))
+	if err != nil || len(got) != 1 {
 		t.Fatal(len(got), err)
 	}
-	if j := got[0]; j.Abroad != job.Helps || j.Japanese != job.NoJapanese || j.Remote || j.Salary.Max != 10_500_000 || j.Title != "Platform Engineer" {
+	if j := got[0]; j.Abroad != job.Helps || j.Japanese != job.NoJapanese || j.Remote || j.Salary.Max != 10_500_000 || !j.Direct || j.Company != "HENNGE" ||
+		j.Title != "Platform Engineer (Kubernetes & AWS)" || !strings.Contains(j.Text, "Kubernetes") || j.Posted.Month() != time.October {
 		t.Errorf("%+v", j)
 	}
-	if j := got[1]; j.Abroad != job.Refuse || j.Japanese != job.GoodJapanese || !j.Remote {
-		t.Errorf("%+v", j)
+	got, err = tokyoDev(page("Security Engineer", "Money Forward", "Residency in Japan required. Fluent required. Fully remote"))
+	if err != nil || len(got) != 1 || got[0].Abroad != job.Refuse || got[0].Japanese != job.GoodJapanese || !got[0].Remote {
+		t.Errorf("%+v %v", got, err)
+	}
+	if _, err := tokyoDev([]byte("<html></html>")); err == nil {
+		t.Error("a page without a job was read")
+	}
+	pages := tokyoDevPages([]byte(`<a class="b" href="/companies/hennge/jobs/platform-engineer">Platform Engineer &amp; SRE</a>
+<a class="b" href="/companies/hennge/jobs/platform-engineer">Platform Engineer</a><a href="/companies/hennge/jobs/cook">Cook</a><a href="/jobs/aws">AWS</a>`))
+	if !slices.Equal(pages, []string{"https://www.tokyodev.com/companies/hennge/jobs/platform-engineer"}) {
+		t.Error(pages)
 	}
 }
 

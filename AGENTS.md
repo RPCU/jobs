@@ -40,7 +40,8 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
 - `job/japan.go` reads how much Japanese a job needs and if it helps people to move.
   Wishes and "English or Japanese" don't count as needed. Try a change on real
   offers in both languages. `Move` is strict, `Japanese` keeps what isn't said.
-- TokyoDev's feed is used for `tokyoDevCompanies` only: those looked at first.
+- TokyoDev is read for `tokyoDevCompanies` only, those looked at first: the company's
+  page, then each job's. Its feed only has the newest 20 jobs of all companies.
 - Texts from the sites are plain text (`job.Text`), shown with `textContent`, and
   links must be on the site's own domain (`link`), except a company's. Discord posts tag nobody.
 - `card.go` answers chat apps that preview a link, without sign-in: only the same

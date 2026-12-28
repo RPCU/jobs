@@ -27,7 +27,7 @@ var (
 	sentence  = regexp.MustCompile(`[\n。;]+|\.\s+`)
 	needless  = regexp.MustCompile(`(?i)\bno japanese\b|japanese (language )?(skills? |ability |proficiency )?(is |are )?(not|isn.t|never) (strictly )?(required|necessary|needed|mandatory|a must)|(not?|don.t|without) (need|require|speak|speaking|have to speak)\w* (any )?japanese|zero japanese|日本語(力|能力|スキル)?(は|が)?(不要|不問|必要ありません)`)
 	either    = regexp.MustCompile(`(?i)(english( language)?( skills?)? or japanese|japanese or english|english and/or japanese|japanese and/or english|日本語(または|もしくは|か|or)英語|英語(または|もしくは|か|or)日本語)`)
-	bonus     = regexp.MustCompile(`(?i)\b(plus|bonus|nice.to.have|preferred|preferable|advantage\w*|beneficial|desirable|welcome|helpful|not required)\b|歓迎|尚可|望ましい|あれば`)
+	bonus     = regexp.MustCompile(`(?i)\b(plus|bonus|nice.to.have|preferred|preferable|advantage\w*|beneficial|desirable|welcome|helpful|optional|good.to.have|not required)\b|歓迎|尚可|望ましい|あれば|任意`)
 	fluent    = regexp.MustCompile(`(?i)\b(native|fluen\w+|business|proficien\w+|professional|advanced|excellent|strong|bilingual|n1|n2|b2|c1|c2)\b|ネイティブ|ビジネス|母国語|母語|流暢|堪能`)
 	talk      = regexp.MustCompile(`(?i)\b(conversation\w*|basic|daily|n3|n4|n5|b1|a2)\b|日常会話|会話レベル`)
 	demand    = regexp.MustCompile(`必須|求められ`)
