@@ -2,6 +2,7 @@ package bot
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -88,6 +89,41 @@ func cut(s string, limit int) string {
 	return s
 }
 
+// tools are the job's own, those the bot looks for first.
+func (h Hit) tools() []string {
+	wanted := func(t string) bool {
+		return slices.ContainsFunc(h.Skills, func(s string) bool {
+			return slices.Contains(job.Stack(s), t) || strings.TrimSpace(job.Norm(s)) == strings.TrimSpace(job.Norm(t))
+		})
+	}
+	first, then := []string{}, []string{}
+	for _, t := range h.Stack {
+		if wanted(t) {
+			first = append(first, t)
+		} else {
+			then = append(then, t)
+		}
+	}
+	for _, s := range h.Skills { // known to the bot only, or written in another way
+		s = strings.TrimSpace(s)
+		if known := job.Stack(s); len(known) == 0 && !slices.ContainsFunc(h.Stack, func(t string) bool {
+			return job.Has(job.Norm(t), job.Norm(s)) || strings.EqualFold(squeeze(t), squeeze(s))
+		}) {
+			first = append(first, s)
+		}
+	}
+	return append(first, then...)
+}
+
+func squeeze(s string) string {
+	return strings.NewReplacer(" ", "", "/", "", "-", "", ".", "").Replace(s)
+}
+
+const (
+	mostTools = 12
+	longest   = 900 // characters of a job, see perPost
+)
+
 func (h Hit) embed() embed {
 	first := []string{}
 	if h.Company != "" {
@@ -98,30 +134,34 @@ func (h Hit) embed() embed {
 		first[len(first)-1] += " (office or hybrid)"
 	}
 	lines := []string{strings.Join(first, " · ")}
-	about := []string{}
-	if p := Pay(h.Salary); p != "" {
-		about = append(about, "💰 "+p)
-	}
+	about := []string{"💰 **Salary:** " + cmp.Or(Pay(h.Salary), "not given")}
 	for _, v := range []string{h.Level, h.Type} {
 		if v != "" {
 			about = append(about, strings.ToUpper(v[:1])+v[1:])
 		}
 	}
-	if len(about) > 0 {
-		lines = append(lines, strings.Join(about, " · "))
+	lines = append(lines, strings.Join(about, " · "))
+	if t := h.tools(); len(t) > 0 {
+		more := ""
+		if len(t) > mostTools {
+			more = fmt.Sprintf(" +%d", len(t)-mostTools)
+		}
+		lines = append(lines, "🛠️ **Stack:** `"+strings.Join(t[:min(len(t), mostTools)], "` `")+"`"+more)
 	}
-	if len(h.Skills) > 0 {
-		lines = append(lines, "`"+strings.Join(h.Skills[:min(len(h.Skills), 8)], "` `")+"`")
-	}
-	if s := job.Summary(h.Text, 600); s != "" {
-		lines = append(lines, "\n"+escaper.Replace(s))
+	room := longest - len([]rune(strings.Join(lines, "\n"))) - 60 // for the title, and what escaper adds
+	if s, found := job.Mission(h.Text, min(room, 600)); s != "" {
+		title := "🎯 **Mission**"
+		if !found {
+			title = "📄 **About**"
+		}
+		lines = append(lines, "\n"+title+"\n"+escaper.Replace(s))
 	}
 	var names []string
 	for _, l := range h.Links {
 		names = append(names, l.Source)
 	}
 	return embed{
-		Title: cut(escaper.Replace(h.Title), 150), URL: h.Links[0].URL, Description: cut(strings.Join(lines, "\n"), 900), Color: blue,
+		Title: cut(escaper.Replace(h.Title), 150), URL: h.Links[0].URL, Description: cut(strings.Join(lines, "\n"), longest), Color: blue,
 		Footer: &footer{"via " + strings.Join(names, ", ")}, Time: h.Posted.Format(time.RFC3339),
 	}
 }

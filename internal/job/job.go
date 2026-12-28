@@ -36,6 +36,7 @@ type Job struct {
 	Level  string    `json:"level"` // one of Levels, or empty
 	Type   string    `json:"type"`  // one of Types, or empty
 	Salary Salary    `json:"salary"`
+	Stack  []string  `json:"stack,omitempty"` // tools and languages in the text
 	Posted time.Time `json:"posted"`
 	Until  time.Time `json:"until,omitzero"`
 	// Direct is from the company itself: open as long as it is on its list.
@@ -68,6 +69,11 @@ func (j *Job) Finish() {
 	j.Type = kind(j.Type)
 	if j.Type == "" && (Has(Norm(j.Title), "intern") || Has(Norm(j.Title), "internship")) {
 		j.Type = "internship"
+	}
+	// From the whole text too: what it pays is often at the end.
+	j.Stack = Stack(j.Text)
+	if j.Salary.Max == 0 {
+		j.Salary = PayIn(j.Text)
 	}
 	if r := []rune(j.Text); len(r) > maxText {
 		j.Text = string(r[:maxText]) + "…"
@@ -158,7 +164,7 @@ func Merge(a, b Job) Job {
 		a.Salary = b.Salary
 	}
 	if len(b.Text) > len(a.Text) {
-		a.Text = b.Text
+		a.Text, a.Stack = b.Text, b.Stack
 	}
 	if b.Posted.Before(a.Posted) {
 		a.Posted = b.Posted
@@ -355,20 +361,30 @@ func Text(s string) string {
 
 // Where offers say what the work is. They often start with the company instead.
 var work = regexp.MustCompile(`(?i)responsib|what you('|’)?(ll| will)|you will do|the role|your role|the job|the position|job (description|summary)|` +
-	`your (mission|tasks|impact)|day.to.day|aufgaben|missions?\b|le poste|dein(e)? rolle`)
+	`your (mission|tasks|impact)|day.to.day|aufgaben|missions?\b|le poste|dein(e)? rolle|why we need you|daily routine`)
+
+// These look like it, but come before what is asked for, or offered.
+var notWork = regexp.MustCompile(`(?i)\b(find at|bring|need to|get|benefits?|we offer|enjoy|love)\b`)
 
 // Summary is the start of what the work is, in a few hundred characters.
 func Summary(text string, limit int) string {
-	lines := strings.Split(text, "\n")
-	from := 0
+	s, _ := Mission(text, limit)
+	return s
+}
+
+// workFrom is the line after the title of the part about the work, or 0.
+func workFrom(lines []string) int {
 	for i, l := range lines[:len(lines)-1] {
-		if len([]rune(l)) < 70 && !strings.HasPrefix(l, "•") && work.MatchString(l) {
-			from = i + 1
-			break
+		if len([]rune(l)) < 70 && !strings.HasPrefix(l, "•") && work.MatchString(l) && !notWork.MatchString(l) {
+			return i + 1
 		}
 	}
+	return 0
+}
+
+func start(lines []string, limit int) string {
 	out, size := []string{}, 0
-	for _, l := range lines[from:] {
+	for _, l := range lines {
 		l = strings.TrimSpace(l)
 		// A title says nothing without what is under it.
 		if l == "" || l == "•" || (!strings.HasPrefix(l, "•") && len([]rune(l)) < 45) {
@@ -444,7 +460,7 @@ var amount = regexp.MustCompile(`(\d+(?:[.,]\d+)*)\s*([kK])?`)
 // ParsePay reads salaries such as "$35,3k- $52k" and "$50-$75 /hour".
 func ParsePay(s string) Salary {
 	currency := ""
-	for _, c := range []struct{ sign, name string }{{"€", "EUR"}, {"£", "GBP"}, {"CHF", "CHF"}, {"CAD", "CAD"}, {"AUD", "AUD"}, {"$", "USD"}} {
+	for _, c := range []struct{ sign, name string }{{"€", "EUR"}, {"£", "GBP"}, {"CHF", "CHF"}, {"CAD", "CAD"}, {"AUD", "AUD"}, {"CA$", "CAD"}, {"C$", "CAD"}, {"AU$", "AUD"}, {"A$", "AUD"}, {"$", "USD"}, {"EUR", "EUR"}, {"GBP", "GBP"}, {"USD", "USD"}} {
 		if strings.Contains(s, c.sign) {
 			currency = c.name
 			break

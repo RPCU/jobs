@@ -267,3 +267,42 @@ func TestClean(t *testing.T) {
 		}
 	}
 }
+
+func TestStack(t *testing.T) {
+	for text, want := range map[string][]string{
+		"Kubernetes, terraform and ArgoCD on AWS.":              {"Kubernetes", "Terraform", "Argo CD", "AWS"},
+		"You write Go, Python or JavaScript":                    {"Go", "Python", "JavaScript"},
+		"Services in Go and Rust. Go to market with our team":   {"Go", "Rust"},
+		"Go to market. React quickly, go further, Javanese art": {"React"}, // a word at the start of a sentence can't be told apart
+		"react to incidents, own the go-to-market strategy":     {},
+		"C++, C#, .NET and Node.js":                             {"Node.js", "C++", "C#", ".NET"},
+	} {
+		if got := Stack(text); !slices.Equal(got, want) {
+			t.Errorf("%q: %q, not %q", text, got, want)
+		}
+	}
+}
+
+func TestPayInText(t *testing.T) {
+	for text, want := range map[string]Salary{
+		"The base salary range is $180,000 - $250,000 USD.":                       {180000, 250000, "USD"},
+		"Rémunération : 55-65k€ brut annuel":                                      {55000, 65000, "EUR"},
+		"Salaire entre 45 000 € et 60 000 € selon profil":                         {45000, 60000, "EUR"},
+		"Compensation: €60k–€80k plus shares":                                     {60000, 80000, "EUR"},
+		"Pay range for this role: CA$164,000—CA$225,500 CAD":                      {164000, 225500, "CAD"},
+		"Gross salary 4 000 - 5 000 EUR per month":                                {48000, 60000, "EUR"},
+		"We raised $50 - $80 million, and pay well":                               {},
+		"Our package: customers save $10,000 - $90,000":                           {},
+		"Teams of 50-100 people, 2020 - 2024":                                     {},
+		"A budget. We grew from $100,000 to $250,000 in ARR. Great compensation.": {},
+	} {
+		if got := PayIn(text); got != want {
+			t.Errorf("%q: %v, not %v", text, got, want)
+		}
+	}
+	// At the very end of a long text, which is cut.
+	j := Job{Title: "SRE", Company: "Acme", Text: strings.Repeat("words ", 2000) + "Kubernetes. Salary: €60,000 - €80,000"}
+	if j.Finish(); j.Salary.Max != 80000 || !slices.Contains(j.Stack, "Kubernetes") {
+		t.Errorf("%v %v", j.Salary, j.Stack)
+	}
+}

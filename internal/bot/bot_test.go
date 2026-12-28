@@ -344,3 +344,22 @@ func TestOpeningsWithOneTitle(t *testing.T) {
 		t.Error("open again after two months")
 	}
 }
+
+func TestWhatAMessageSays(t *testing.T) {
+	j := job.Job{
+		Title: "SRE", Company: "Acme", Where: "Paris", Links: []job.Link{{Source: "Acme careers", URL: "https://acme.test/1"}},
+		Text: "Acme makes rockets for everyone in the world, since 1950.\nYour mission\n• Keep the rockets flying, day and night, with a team of five.\n" +
+			"Our stack\nGrafana, Kubernetes, Terraform, Proxmox Backup and Go.\nSalary: €60,000 - €80,000",
+	}
+	j.Finish()
+	d := Hit{j, []string{"kubernetes", "golang", "backup"}}.embed().Description
+	for _, want := range []string{"**Salary:** 60k–80k EUR a year", "**Stack:** `Kubernetes` `Go` `backup` `Terraform`", "**Mission**\n• Keep the rockets"} {
+		if !strings.Contains(d, want) {
+			t.Errorf("no %q in\n%s", want, d)
+		}
+	}
+	d = Hit{Job: job.Job{Title: "SRE", Where: "Paris", Links: j.Links}}.embed().Description
+	if !strings.Contains(d, "not given") || strings.Contains(d, "Stack") || strings.Contains(d, "Mission") {
+		t.Error(d)
+	}
+}
